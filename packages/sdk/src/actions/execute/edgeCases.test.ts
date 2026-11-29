@@ -7,6 +7,7 @@ import { IDBFactory } from 'fake-indexeddb'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 
 import {
+  buildExpectedRoute,
   confirmQuote,
   confirmResponse,
   createExecutionClient,
@@ -398,17 +399,17 @@ describe('confirmed cache', () => {
   test("execute() runs each confirmed request ID with that confirm's Route", async () => {
     const { client } = await createExecutionClient(recordingNamespaces())
 
-    const first = await confirmQuote(client, 'request-1')
-    const second = await confirmQuote(client, 'request-2')
+    await confirmQuote(client, 'request-1')
+    await confirmQuote(client, 'request-2')
     await client.execute('request-1', EXECUTION_OPTIONS)
     await client.execute('request-2', EXECUTION_OPTIONS)
     await settle()
 
     expect((await client.history.get('request-1'))?._storage.data).toEqual(
-      first.data,
+      buildExpectedRoute('request-1'),
     )
     expect((await client.history.get('request-2'))?._storage.data).toEqual(
-      second.data,
+      buildExpectedRoute('request-2'),
     )
   })
 
@@ -461,14 +462,13 @@ describe('confirmed cache', () => {
     expect((await client.history.get('request-2'))?._queue.id).toBe('request-2')
   })
 
-  test("changing the Route confirm() returned doesn't change the one execute() stores", async () => {
+  test("changing the Quote confirm() returned doesn't change the Route execute() stores", async () => {
     const { client } = await createExecutionClient(recordingNamespaces())
     const returned = await confirmQuote(client, 'request-1')
-    const before = structuredClone(returned)
 
-    returned.data.requestId = 'mutated'
-    returned.data.selectedWallets.ETH.address = '0xmutated'
-    const [firstSwap] = returned.data.result?.swaps ?? []
+    returned.metadata.requestId = 'mutated'
+    returned.data.requestAmount = '0'
+    const [firstSwap] = returned.data.swaps
     if (firstSwap) {
       firstSwap.toAmount = '0'
     }
@@ -476,7 +476,7 @@ describe('confirmed cache', () => {
     await settle()
 
     expect((await client.history.get('request-1'))?._storage.data).toEqual(
-      before.data,
+      buildExpectedRoute('request-1'),
     )
   })
 })

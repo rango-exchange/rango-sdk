@@ -25,6 +25,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import {
   advance,
   BSC_ASSET,
+  buildExpectedRoute,
   chain,
   confirmQuote,
   createExecutionClient,
@@ -417,6 +418,7 @@ describe('hub3EvmAdapter', () => {
 
     const view = await historyOf(client)
     expect(view?._queue.status).toBe('SUCCESS')
+    expect(view?._storage.data).toEqual(buildExpectedRoute())
     expect(signAndSendTx.mock.calls).toEqual([[evmTx(), '0xfrom', '0x1']])
     expect(wallet.connects).toEqual([])
     expect(httpClient.checkStatus).toHaveBeenCalledWith(

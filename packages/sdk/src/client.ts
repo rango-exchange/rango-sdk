@@ -1,6 +1,5 @@
 import type {
   ConfirmOptions,
-  ConfirmResult,
   ExecutionEngine,
   ExecutionHistory,
   ExecutionOptions,
@@ -43,7 +42,7 @@ export class RangoClient {
    * @throws {@link SdkError}
    * @example
    * ```ts
-   * const item = await client.history.get(route.requestId) // a HistoryItem, or undefined
+   * const item = await client.history.get(requestId) // a HistoryItem, or undefined
    * const items = await client.history.getAll()
    * ```
    * @see https://github.com/rango-exchange/rango-sdk/blob/main/packages/sdk/README.md#history
@@ -101,8 +100,8 @@ export class RangoClient {
   /**
    * The best Quote for a swap, without a wallet.
    *
-   * It takes the same arguments as `quotes()`. It doesn't check balances: `INSUFFICIENT_BALANCE` waits for
-   * `confirm()`. A successful call caches its Quote by request ID, for `confirm()` and `quote(requestId)`.
+   * It takes the same arguments as `quotes()`. It doesn't check balances: `INSUFFICIENT_BALANCE` appears only on a
+   * confirmed Quote. A successful call caches its Quote by request ID, for `confirm()` and `quote(requestId)`.
    *
    * @returns `data`: the Quote. `metadata`: its `requestId`, the `/routing/best` `traceId` and the `warnings` that
    * apply.
@@ -203,15 +202,17 @@ export class RangoClient {
   }
 
   /**
-   * Turns the cached Quote with this request ID into a Route for the user's wallets.
+   * Confirms the cached Quote with this request ID for the user's wallets, and returns the confirmed Quote.
    *
-   * A set `req.destination` is checked against the cached blockchain list, fetched on first need. A copy of the
-   * result is kept in the cache's `confirmed` slot for `execute()`, for the last 10 confirms; confirming the same
-   * Quote again replaces it.
+   * A set `req.destination` is checked against the cached blockchain list, fetched on first need. The server is
+   * called even when the cached Quote's own checks fail. A confirm whose checks pass replaces the cached Quote, so
+   * `quote(requestId)` and `quotes(routeId)` show it, and keeps its Route for `execute()`, for the last 10 confirms;
+   * confirming the same Quote again replaces both. A confirm that fails its checks stores nothing.
    *
    * @param requestId - The `metadata.requestId` of a `quote()` result or a `quotes()` entry. The client keeps the
    * last 100 Quotes.
-   * @returns `data`: a Route, and the `warnings` that apply.
+   * @returns `data`: the confirmed Quote. `metadata`: its `requestId`, the confirm's `traceId` and the `warnings`
+   * that apply, ending with `QUOTE_CONFIRMED`, whose `originalData` holds the first fetch's values.
    * @throws {@link SdkError}
    * @example
    * ```ts
@@ -220,7 +221,7 @@ export class RangoClient {
    *   ETH: { address: '0x...', walletId: 'metamask' },
    *   BSC: { address: '0x...', walletId: 'metamask' },
    * }
-   * const { data: route, warnings } = await client.confirm(
+   * const { data: quote, metadata: { requestId, warnings } } = await client.confirm(
    *   chosen.metadata.requestId,
    *   selectedWallets,
    * )
@@ -231,19 +232,19 @@ export class RangoClient {
     requestId: string,
     selectedWallets: SelectedWallets,
     options?: ConfirmOptions,
-  ): Promise<ConfirmResult> {
+  ): Promise<QuoteResult> {
     return confirmQuote(this.#state(), requestId, selectedWallets, options)
   }
 
   /**
-   * Runs a confirmed Route to its end, or unblocks its stored Execution.
+   * Runs the latest confirm of a Quote to its end, or unblocks its stored Execution.
    *
-   * @param requestId - The `requestId` of a Route that `confirm()` returned, or of a stored Execution.
+   * @param requestId - The `metadata.requestId` of a `confirm()` result, or the request ID of a stored Execution.
    * @returns Once the Execution is stored and its first task has started.
    * @throws {@link SdkError}
    * @example
    * ```ts
-   * await client.execute(route.requestId, {
+   * await client.execute(requestId, {
    *   transactionOptions: {
    *     slippage: '1',
    *     validations: { balance: true, fee: true },
@@ -263,7 +264,7 @@ export class RangoClient {
    * @throws {@link SdkError}
    * @example
    * ```ts
-   * await client.cancel(route.requestId)
+   * await client.cancel(requestId)
    * ```
    * @see https://github.com/rango-exchange/rango-sdk/blob/main/packages/sdk/README.md#cancel
    */
@@ -278,7 +279,7 @@ export class RangoClient {
    * @throws {@link SdkError}
    * @example
    * ```ts
-   * await client.delete(route.requestId)
+   * await client.delete(requestId)
    * ```
    * @see https://github.com/rango-exchange/rango-sdk/blob/main/packages/sdk/README.md#delete
    */

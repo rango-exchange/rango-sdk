@@ -37,7 +37,7 @@ import { client } from './rango.js'
 
 ## Methods
 
-`quote()` and `quotes()` resolve to `{ data, metadata }`: `quote()`'s `metadata` holds its warnings, and `quotes()` has warnings on each entry. `confirm()` resolves to `{ data, warnings, _response }`. Build on `data`; `warnings` are the [warnings](#warnings) that apply; `_response` is the legacy API's raw response, an escape hatch (to log `traceId`, say). Results are plain JSON.
+`quote()`, `quotes()` and `confirm()` resolve to `{ data, metadata }`: `quote()`'s and `confirm()`'s `metadata` holds their warnings, and `quotes()` has warnings on each entry. Build on `data`; `warnings` are the [warnings](#warnings) that apply. `quote()` and `confirm()` both return a `QuoteResult`, so one piece of code renders either. Results are plain JSON.
 
 `quote()`, `quotes()` and `confirm()` take their required inputs, then an optional `{ req, signal }`.
 
@@ -77,7 +77,7 @@ Entries whose **Quote** the cache has dropped are left out.
 
 ### `confirm()`
 
-Turns the chosen **Quote** into a **Route** for the user's wallets. Pass its entry's `metadata.requestId`; `confirm()` reads the **Quote** from the [cache](#the-cache).
+Confirms the chosen **Quote** for the user's wallets and returns the confirmed **Quote**. Pass its entry's `metadata.requestId`; `confirm()` reads the **Quote** from the [cache](#the-cache), and calls the server even when that **Quote**'s own checks fail.
 
 ```ts
 const chosen = data.find((entry) => !entry.metadata.error)
@@ -85,20 +85,22 @@ const selectedWallets = {
   ETH: { address: '0x...', walletId: 'metamask' },
   BSC: { address: '0x...', walletId: 'metamask' },
 }
-const { data: route, warnings } = await client.confirm(
-  chosen.metadata.requestId,
-  selectedWallets,
-)
+const {
+  data: quote,
+  metadata: { requestId, warnings },
+} = await client.confirm(chosen.metadata.requestId, selectedWallets)
 ```
 
-`selectedWallets` (`SelectedWallets`) holds each blockchain's address and the ID of the wallet that holds it. Rango gets only the addresses; the **Route** keeps each Wallet ID.
+`selectedWallets` (`SelectedWallets`) holds each blockchain's address and the ID of the wallet that holds it. Rango gets only the addresses; the **Route** `execute()` runs keeps each Wallet ID.
 
-`req` (`ConfirmReq`) takes an optional `destination`, checked against `to`'s blockchain in the [blockchain list](#the-cache), fetched with the call's `signal` if not yet cached; a failed fetch caches nothing. `data` is a `Route`: the **Quote** with your `selectedWallets` and its `slippage` merged in.
+`req` (`ConfirmReq`) takes an optional `destination`, checked against `to`'s blockchain in the [blockchain list](#the-cache), fetched with the call's `signal` if not yet cached; a failed fetch caches nothing.
 
-The client keeps a copy of the result for [`execute()`](#execute) in the [cache](#the-cache), for the last 10 confirms; confirming the same **Quote** again replaces it.
+`data` is the confirmed **Quote**: the confirm's `requestAmount`, `resultType`, `swaps` and `validationStatus`, with the cached **Quote**'s `from`, `to` and `slippage`. `metadata` holds its `requestId`, the confirm's `traceId` (or `null`) and its `warnings`, which end with `QUOTE_CONFIRMED`: its `metadata.originalData` holds the **Original data**, the `requestAmount`, `resultType`, `swaps` and `validationStatus` of the first fetch, so you can show what the confirm changed.
+
+A confirm whose checks pass replaces the cached **Quote**, so `quote(requestId)` and `quotes(routeId)` show the confirmed **Quote** and its warnings, and keeps a **Route** (the confirmed **Quote** plus your `selectedWallets`) for [`execute()`](#execute), for the last 10 confirms. Confirming the same **Quote** again replaces both and keeps the first fetch's **Original data**. A confirm that fails its checks stores nothing.
 
 - Throws: `INVALID_INPUT` (`requestId`: `NOT_FOUND`, when the **Quote** isn't among the last 100 the client cached), then those of `quote()`.
-- Warnings: those of `quote()`, plus `INSUFFICIENT_BALANCE` and `EXCESSIVE_OUTPUT_AMOUNT_CHANGE`.
+- Warnings: those of `quote()`, plus `INSUFFICIENT_BALANCE`, `EXCESSIVE_OUTPUT_AMOUNT_CHANGE` and, last, `QUOTE_CONFIRMED`.
 
 ### `quote()`
 
@@ -110,7 +112,7 @@ const { data: quote, metadata } = await client.quote(from, to, '1', {
 })
 ```
 
-`data` is the **Quote**, as in a `quotes()` entry. `metadata` holds its `requestId`, the server's `traceId` (or `null`) and its `warnings`. No wallet is sent, so balances aren't checked: `confirm()` the **Quote** for a **Route** to execute.
+`data` is the **Quote**, as in a `quotes()` entry. `metadata` holds its `requestId`, the server's `traceId` (or `null`) and its `warnings`. No wallet is sent, so balances aren't checked: `confirm()` the **Quote** to check them and to execute it.
 
 A successful call caches the **Quote** by its request ID, for `confirm()`; see [the cache](#the-cache). Pass a cached request ID alone to read the result again, synchronously and without a request:
 
@@ -126,9 +128,9 @@ const again = client.quote(metadata.requestId) // the same QuoteResult
 
 Each client keeps its own private, in-memory cache, which the SDK fills and reads; nothing outside the client can read or change it.
 
-- **Quotes**: the last 100 **Quotes** of successful `quote()` and `quotes()` calls, by request ID, for `confirm()` and `quote(requestId)`. The oldest is dropped first.
+- **Quotes**: the last 100 **Quotes** of successful `quote()` and `quotes()` calls, by request ID, for `confirm()` and `quote(requestId)`. A successful `confirm()` replaces its **Quote** with the confirmed one. The oldest is dropped first.
 - **Route IDs**: the last 10 route IDs of successful `quotes()` calls, for `quotes(routeId)`. A repeated route ID replaces its entry and becomes the newest.
-- **Confirmed Routes**: the results of successful `confirm()` calls, by request ID: the **Routes** `execute()` can start. The client keeps the last 10 and drops the oldest; confirming a request ID again replaces its entry and makes it the newest. `execute()` drops an entry once it has stored the **Execution**.
+- **Confirmed Routes**: the **Route** of each successful `confirm()` call, by request ID: the **Routes** `execute()` can start. The client keeps the last 10 and drops the oldest; confirming a request ID again replaces its entry and makes it the newest. `execute()` drops an entry once it has stored the **Execution**; the confirmed **Quote** stays, for `quote(requestId)`.
 - **Blockchain list**: the list `confirm()` checks a `destination` against. It is fetched on first need, kept for the client's lifetime and never refetched; a failed fetch caches nothing.
 
 Everything is copied in and out, so changing a result never changes what the client keeps.
@@ -224,7 +226,7 @@ The adapters ship separately, in [`@rango-dev/sdk-adapter-hub3`](https://github.
 Runs a confirmed **Route** to its end, or unblocks its stored **Execution**.
 
 ```ts
-await client.execute(route.requestId, {
+await client.execute(requestId, {
   transactionOptions: {
     slippage: '1',
     validations: { balance: true, fee: true },
@@ -234,7 +236,7 @@ await client.execute(route.requestId, {
 
 `ExecutionOptions`: `transactionOptions` is sent to `/tx/create` for every step (`slippage` required, `infiniteApprove` and `validations` sent as given); `swapMode`, `'swap'` (the default) or `'refuel'`, is only stored. The SDK stores a copy, so changing the object afterwards changes nothing.
 
-- **A new Execution:** pass the `requestId` of a **Route** `confirm()` returned. It resolves once the **Execution** is stored and its first task has started, and the **Route** leaves the [cache](#the-cache).
+- **A new Execution:** pass the `metadata.requestId` of a `confirm()` result; the latest confirm of that request ID runs. It resolves once the **Execution** is stored and its first task has started, and the **Route** leaves the [cache](#the-cache).
 - **A `BLOCKED` Execution:** call `execute(requestId)` with no options to run its wallet checks again. Call it on every wallet event (connect, account, network), never from a `stepEvent` or `changed` handler, so unblocking never loops into network prompts.
 - **Any other stored Execution** is left as it is, and given options are ignored. An ended one is final: a new attempt starts from a new **Quote**.
 
@@ -266,7 +268,7 @@ Call `resume()` at mount in every app: it builds the execution engine and resume
 ### `history`
 
 ```ts
-const item = await client.history.get(route.requestId) // a HistoryItem, or undefined
+const item = await client.history.get(requestId) // a HistoryItem, or undefined
 const items = await client.history.getAll()
 ```
 
@@ -351,16 +353,19 @@ The metadata types are exported, and their fields are documented in your editor.
 
 A warning means the result is usable but risky. Every warning that applies is returned, never thrown, as `{ type, message, metadata }` (`SdkWarning`): switch on `type` to read `metadata`. `message` is an English sentence for developers, like `Error.message`; a UI words and translates a warning from `type` and `metadata`. The price, slippage, fee and duration warnings are the same whichever of `quote()`, `quotes()` or `confirm()` fetched the **Quote**, and they value the output as the last swap's `toAmount`.
 
-| Type                             | Raised when                                                     | `metadata`                                                                   | Returned by |
-| -------------------------------- | --------------------------------------------------------------- | ---------------------------------------------------------------------------- | ----------- |
-| `HIGH_VALUE_LOSS`                | The price impact matches a high value loss threshold.           | `inputUsdValue`, `outputUsdValue`, `priceImpact`, `totalFee`, `warningLevel` | all         |
-| `UNKNOWN_PRICE`                  | The input's or output's USD value is unknown.                   | none                                                                         | all         |
-| `INSUFFICIENT_SLIPPAGE`          | The slippage is below what a swap recommends.                   | `recommendedSlippages`, `minRequiredSlippage`                                | all         |
-| `HIGH_SLIPPAGE`                  | The slippage is above the high slippage and the minimum needed. | `slippage`                                                                   | all         |
-| `HIGH_FEE`                       | The total fee is at or above the high fee.                      | `totalFee`                                                                   | all         |
-| `LONG_DURATION`                  | The estimated time is at or above the long duration.            | `estimatedTimeInSeconds`                                                     | all         |
-| `INSUFFICIENT_BALANCE`           | A wallet lacks an asset (one warning per asset).                | `blockchain`, `address`, `asset`, `required`, `current`, `reason`            | `confirm()` |
-| `EXCESSIVE_OUTPUT_AMOUNT_CHANGE` | The confirmed output is worth much less than the **Quote**'s.   | `usdValueChange`, `percentageChange`                                         | `confirm()` |
+| Type                             | Raised when                                                           | `metadata`                                                                   | Returned by           |
+| -------------------------------- | --------------------------------------------------------------------- | ---------------------------------------------------------------------------- | --------------------- |
+| `HIGH_VALUE_LOSS`                | The price impact matches a high value loss threshold.                 | `inputUsdValue`, `outputUsdValue`, `priceImpact`, `totalFee`, `warningLevel` | all                   |
+| `UNKNOWN_PRICE`                  | The input's or output's USD value is unknown.                         | none                                                                         | all                   |
+| `INSUFFICIENT_SLIPPAGE`          | The slippage is below what a swap recommends.                         | `recommendedSlippages`, `minRequiredSlippage`                                | all                   |
+| `HIGH_SLIPPAGE`                  | The slippage is above the high slippage and the minimum needed.       | `slippage`                                                                   | all                   |
+| `HIGH_FEE`                       | The total fee is at or above the high fee.                            | `totalFee`                                                                   | all                   |
+| `LONG_DURATION`                  | The estimated time is at or above the long duration.                  | `estimatedTimeInSeconds`                                                     | all                   |
+| `INSUFFICIENT_BALANCE`           | A wallet lacks an asset (one warning per asset).                      | `blockchain`, `address`, `asset`, `required`, `current`, `reason`            | a confirmed **Quote** |
+| `EXCESSIVE_OUTPUT_AMOUNT_CHANGE` | The confirmed output is worth much less than the **Original data**'s. | `usdValueChange`, `percentageChange`                                         | a confirmed **Quote** |
+| `QUOTE_CONFIRMED`                | The **Quote** is confirmed; always the last warning.                  | `originalData`                                                               | a confirmed **Quote** |
+
+A confirmed **Quote** is one from `confirm()`, or from `quote(requestId)` and `quotes(routeId)` after a confirm. One that was never confirmed has none of the last three.
 
 The [thresholds](#thresholds) are fixed; how each figure is computed is in the JSDoc of `SdkWarningMetadata` and the `…WarningMetadata` types, in your editor.
 
@@ -371,6 +376,8 @@ function describe(warning: SdkWarning): string {
       return `You lose ${(-warning.metadata.priceImpact).toFixed(2)}% of the value.`
     case 'INSUFFICIENT_BALANCE':
       return `Top up ${warning.metadata.asset.symbol} on ${warning.metadata.blockchain}.`
+    case 'QUOTE_CONFIRMED':
+      return `First quoted for ${warning.metadata.originalData.requestAmount}.`
     default:
       return warning.type
   }

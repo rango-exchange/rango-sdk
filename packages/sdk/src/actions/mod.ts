@@ -1,9 +1,5 @@
 export { confirmQuote } from './confirm/mod.js'
-export type {
-  ConfirmOptions,
-  ConfirmReq,
-  ConfirmResult,
-} from './confirm/mod.js'
+export type { ConfirmOptions, ConfirmReq } from './confirm/mod.js'
 export { cancelExecution } from './cancel/mod.js'
 export { deleteExecution } from './delete/mod.js'
 export {

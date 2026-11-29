@@ -1,5 +1,8 @@
 import type { Result } from '../../types.js'
-import type { SdkWarning } from '../../warnings/mod.js'
+import type {
+  QuoteConfirmedWarningMetadata,
+  SdkWarning,
+} from '../../warnings/mod.js'
 import type {
   BestRouteResponse,
   BlockchainValidationStatus,
@@ -21,13 +24,13 @@ export type RouteResponse = Omit<
   result: SimulationResult
 }
 
-// What `confirm()` resolves to, and what `execute()` takes.
+// A confirmed Quote plus the selected wallets, kept for `execute()`; the ExecutionRecord carries it.
 export type Route = RouteResponse & {
   selectedWallets: SelectedWallets
   slippage?: string
 }
 
-/** What `quote()` returns: the Quote, and its request ID, trace ID and Warnings. */
+/** What `quote()` and `confirm()` return: the Quote, and its request ID, trace ID and Warnings. */
 export type QuoteResult = Result<
   Quote,
   { requestId: string; traceId: number | null; warnings: SdkWarning[] }
@@ -37,7 +40,8 @@ export type QuoteResult = Result<
 export type CheckedResponse = BestRouteResponse & { result: SimulationResult }
 
 /**
- * A priced swap option: the `data` of a `quote()` result and of each `quotes()` entry, cached by its request ID.
+ * A priced swap option: the `data` of a `quote()` or `confirm()` result and of each `quotes()` entry, cached by its
+ * request ID. A confirm replaces the cached Quote with the confirmed one.
  * The output amount is the last swap's `toAmount`.
  */
 export type Quote = Pick<BestRouteResponse, 'requestAmount' | 'from' | 'to'> &
@@ -47,13 +51,11 @@ export type Quote = Pick<BestRouteResponse, 'requestAmount' | 'from' | 'to'> &
     slippage?: string
   }
 
-// A Quote's first-fetched values, which a confirm keeps.
-export type OriginalData = Pick<
-  Quote,
-  'requestAmount' | 'resultType' | 'swaps' | 'validationStatus'
->
-
+// `originalData` is set once the Quote is confirmed: its first-fetched values, which every later confirm keeps.
 export type CachedQuote = Result<
   Quote,
-  { traceId: number | null; originalData?: OriginalData }
+  {
+    traceId: number | null
+    originalData?: QuoteConfirmedWarningMetadata['originalData']
+  }
 >

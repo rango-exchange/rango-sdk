@@ -1,29 +1,34 @@
-import type { ConfirmOptions, ConfirmResult } from './types.js'
+import type { ConfirmOptions } from './types.js'
 import type { ClientState } from '../../types.js'
-import type { SelectedWallets } from '../quote/mod.js'
+import type { QuoteResult, SelectedWallets } from '../quote/mod.js'
 
 import { throwRequestError } from '../../errors/mod.js'
 import {
+  cacheQuote,
   checkErrors,
-  checkWarnings,
+  generateResult,
   getBlockchainsAndValidateDestination,
   getCachedQuote,
+  toRoute,
 } from '../quote/mod.js'
 
 import {
   buildConfirmRouteRequest,
+  cacheConfirmedRoute,
   checkResponse,
-  generateResult,
-  keepAndReturnResult,
   toCachedQuote,
 } from './helpers.js'
 
+/*
+ * The cached Quote's own checks aren't run before the request, so a Quote that failed them can still be confirmed.
+ * Only a confirm whose checks pass is stored: its Quote replaces the cached one, and its Route is kept for `execute()`.
+ */
 export async function confirmQuote(
   state: ClientState,
   requestId: string,
   selectedWallets: SelectedWallets,
   options: ConfirmOptions = {},
-): Promise<ConfirmResult> {
+): Promise<QuoteResult> {
   const { httpClient, cache } = state
   const cached = getCachedQuote(cache, requestId)
   const destination = options.req?.destination
@@ -44,13 +49,14 @@ export async function confirmQuote(
       const checked = checkResponse(response)
       const entry = toCachedQuote(cached, checked)
       checkErrors(entry)
-      return generateResult(
-        checked,
-        checkWarnings(entry),
-        selectedWallets,
-        cached.data.slippage,
+      const result = generateResult(requestId, entry)
+      cacheQuote(cache, requestId, entry)
+      cacheConfirmedRoute(
+        cache,
+        requestId,
+        toRoute(checked.route, selectedWallets, cached.data.slippage),
       )
+      return result
     })
-    .then(keepAndReturnResult(cache))
     .catch((cause: unknown) => throwRequestError(cause, options.signal))
 }

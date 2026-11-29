@@ -518,7 +518,7 @@ describe('quote', () => {
       ),
       destination: DESTINATION,
     })
-    expect(confirmed.data.requestId).toBe('request-1')
+    expect(confirmed.metadata.requestId).toBe('request-1')
     expect(confirmed.data.slippage).toBe('1.5')
   })
 

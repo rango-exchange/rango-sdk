@@ -12,6 +12,7 @@ import type { BestRouteResponse } from 'rango-sdk'
 
 import { withNewest } from '../../cache/mod.js'
 import { NO_RESULT_MESSAGE, SdkError } from '../../errors/mod.js'
+import { createWarning } from '../../warnings/mod.js'
 
 import { MAX_CACHED_QUOTES } from './constants.js'
 import { validateSwaps } from './utils.js'
@@ -85,8 +86,8 @@ export function checkErrors(entry: CachedQuote): void {
 }
 
 /*
- * The per-quote Warnings: the price, slippage, fee and duration Warnings, then INSUFFICIENT_BALANCE, then, for an
- * entry with original data, EXCESSIVE_OUTPUT_AMOUNT_CHANGE.
+ * The per-quote Warnings: the price, slippage, fee and duration Warnings, then INSUFFICIENT_BALANCE, then, for a
+ * confirmed entry (one with original data), EXCESSIVE_OUTPUT_AMOUNT_CHANGE and QUOTE_CONFIRMED.
  */
 export function checkWarnings(entry: CachedQuote): SdkWarning[] {
   const { data, metadata } = entry
@@ -96,7 +97,15 @@ export function checkWarnings(entry: CachedQuote): SdkWarning[] {
     ...getBalanceWarnings(data.validationStatus),
     ...(metadata.originalData === undefined
       ? []
-      : getOutputChangeWarnings(toPricedRoute(metadata.originalData), priced)),
+      : [
+          ...getOutputChangeWarnings(
+            toPricedRoute(metadata.originalData),
+            priced,
+          ),
+          createWarning('QUOTE_CONFIRMED', {
+            originalData: metadata.originalData,
+          }),
+        ]),
   ]
 }
 

@@ -6,6 +6,7 @@ import type {
   InsufficientBalanceWarningMetadata,
   InsufficientSlippageWarningMetadata,
   LongDurationWarningMetadata,
+  QuoteConfirmedWarningMetadata,
 } from './definition.js'
 import type { SdkWarning, SdkWarningType } from './implementation.js'
 
@@ -31,6 +32,8 @@ describe('SdkWarning', () => {
       INSUFFICIENT_BALANCE: "A wallet doesn't hold enough of an asset.",
       EXCESSIVE_OUTPUT_AMOUNT_CHANGE:
         'The confirmed output is worth much less than the quoted output.',
+      QUOTE_CONFIRMED:
+        'The Quote was confirmed; its original data is from the first fetch.',
     })
   })
 
@@ -90,6 +93,11 @@ describe('SdkWarning', () => {
           expectTypeOf(
             warning.metadata,
           ).toEqualTypeOf<ExcessiveOutputAmountChangeWarningMetadata>()
+          break
+        case 'QUOTE_CONFIRMED':
+          expectTypeOf(
+            warning.metadata,
+          ).toEqualTypeOf<QuoteConfirmedWarningMetadata>()
           break
       }
     }

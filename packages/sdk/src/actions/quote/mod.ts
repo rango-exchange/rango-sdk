@@ -1,7 +1,9 @@
 export {
+  cacheQuote,
   checkErrors,
   checkResponse,
   checkWarnings,
+  generateResult,
   getCachedQuote,
   toCachedQuote,
 } from './helpers.js'
@@ -11,7 +13,6 @@ export type {
   CachedQuote,
   CheckedResponse,
   ErrorFields,
-  OriginalData,
   QuoteResult,
   Quote,
   Route,

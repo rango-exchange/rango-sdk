@@ -29,20 +29,23 @@ export async function confirmFirstQuote(quotes: QuotesResult) {
   }
 
   try {
-    // confirm() reads the Quote by its request ID from the last 100 Quotes the client cached.
-    const { data: route, warnings } = await client.confirm(
-      entry.metadata.requestId,
-      selectedWallets,
-      { signal: AbortSignal.timeout(TIMEOUT_MS) },
-    )
+    /*
+     * confirm() reads the Quote by its request ID from the last 100 Quotes the client cached, and replaces it with the
+     * confirmed one, so quote(requestId) now returns this same QuoteResult.
+     */
+    const {
+      data: quote,
+      metadata: { requestId, warnings },
+    } = await client.confirm(entry.metadata.requestId, selectedWallets, {
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    })
 
+    const output = quote.swaps.at(-1)?.toAmount ?? 'unknown'
     console.log(
-      `Confirmed route: ${route.requestAmount} ${route.from.symbol} -> ${route.result.outputAmount} ${route.to.symbol} (slippage: ${route.slippage ?? 'none'})`,
+      `Confirmed Quote ${requestId}: ${quote.requestAmount} ${quote.from.symbol} -> ${output} ${quote.to.symbol} (slippage: ${quote.slippage ?? 'none'})`,
     )
-    console.log(
-      `Confirmed for wallets: ${JSON.stringify(route.selectedWallets)}`,
-    )
-    printWarnings(warnings)
+    // The last warning, QUOTE_CONFIRMED, shows the Quote as first fetched next to the confirmed one.
+    printWarnings(warnings, quote)
   } catch (error) {
     if (!(error instanceof SdkError)) {
       throw error

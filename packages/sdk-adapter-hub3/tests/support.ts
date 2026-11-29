@@ -860,12 +860,39 @@ export async function confirmQuote(
   requestId = 'request-1',
   swaps: Sdk.SwapResult[] = [swap()],
   options: Sdk.ConfirmOptions = {},
-): Promise<Sdk.ConfirmResult> {
+): Promise<Sdk.QuoteResult> {
   httpClient.confirmRoute.mockResolvedValueOnce(
     confirmResponse(requestId, swaps),
   )
   await cacheQuote(client, { requestId, swaps })
   return client.confirm(requestId, SELECTED_WALLETS, options)
+}
+
+/*
+ * The Route `confirmQuote` keeps for `execute()`, and so the ExecutionRecord's `data`: the confirm answer for these
+ * swaps, with the selected wallets and the cached Quote's slippage.
+ */
+export function buildExpectedRoute(
+  requestId = 'request-1',
+  swaps: Sdk.SwapResult[] = [swap()],
+  slippage = '1.5',
+): Sdk.Route {
+  return {
+    requestId,
+    requestAmount: '1',
+    from: ETH,
+    to: USDC,
+    result: {
+      outputAmount: '3000',
+      resultType: LegacySdk.RoutingResultType.OK,
+      swaps,
+    },
+    validationStatus,
+    missingBlockchains: [],
+    walletNotSupportingFromBlockchain: false,
+    selectedWallets: SELECTED_WALLETS,
+    slippage,
+  }
 }
 
 export type HyperliquidTx = Extract<

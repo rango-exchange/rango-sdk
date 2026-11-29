@@ -197,7 +197,7 @@ describe('the execution keys', () => {
     })
     const quoted = await client.quote(ETH, USDC, '1')
 
-    expect(confirmed.data.requestId).toBe('request-1')
+    expect(confirmed.metadata.requestId).toBe('request-1')
     expect(quoted.metadata.requestId).toBe('request-1')
   })
 
@@ -227,7 +227,7 @@ describe('the execution keys', () => {
     } = await cacheQuote(client)
     const confirmed = await client.confirm(requestId, SELECTED_WALLETS)
     const quoted = await client.quote(ETH, USDC, '1')
-    expect(confirmed.data.requestId).toBe('request-1')
+    expect(confirmed.metadata.requestId).toBe('request-1')
     expect(quoted.metadata.requestId).toBe('request-1')
     log.mockRestore()
   })
@@ -274,7 +274,7 @@ describe('the execution keys', () => {
     const confirmed = await client.confirm(requestId, SELECTED_WALLETS)
     const quoted = await client.quote(ETH, USDC, '1')
 
-    expect(confirmed.data.requestId).toBe('request-1')
+    expect(confirmed.metadata.requestId).toBe('request-1')
     expect(quoted.metadata.requestId).toBe('request-1')
     expect(wallet.signAndSend).not.toHaveBeenCalled()
     expect(wallet.getAccount).not.toHaveBeenCalled()
