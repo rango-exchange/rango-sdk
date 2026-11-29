@@ -14,6 +14,7 @@ import BigNumber from 'bignumber.js'
 
 import {
   createWarning,
+  EXCESSIVE_OUTPUT_CHANGE_CRITERIA,
   HIGH_FEE_THRESHOLD,
   HIGH_SLIPPAGE_THRESHOLD,
   HIGH_VALUE_LOSS_CRITERIA,
@@ -77,6 +78,54 @@ export function getBalanceWarnings(
           }),
         ),
     ),
+  )
+}
+
+// Compares the confirmed Route's USD output with the Quote's. The input value is the Quote's.
+export function getOutputChangeWarnings(
+  quote: PricedRoute,
+  route: PricedRoute,
+): SdkWarning[] {
+  const quotedUsdOutput = getUsdOutputFrom(quote)
+  const confirmedUsdOutput = getUsdOutputFrom(route)
+  if (
+    !quotedUsdOutput ||
+    !confirmedUsdOutput ||
+    !isOutputAmountChangedExcessively(quote, route)
+  ) {
+    return []
+  }
+  return [
+    createWarning('EXCESSIVE_OUTPUT_AMOUNT_CHANGE', {
+      usdValueChange: confirmedUsdOutput.minus(quotedUsdOutput).toNumber(),
+      percentageChange: getPercentageChange(
+        quotedUsdOutput.toString(),
+        confirmedUsdOutput.toString(),
+      ),
+    }),
+  ]
+}
+
+export function isOutputAmountChangedExcessively(
+  previousQuote: PricedRoute,
+  currentQuote: PricedRoute,
+): boolean {
+  const usdInput = getUsdInputFrom(previousQuote)
+  const previousUsdOutput = getUsdOutputFrom(previousQuote)
+  const currentUsdOutput = getUsdOutputFrom(currentQuote)
+  if (!usdInput || !previousUsdOutput || !currentUsdOutput) {
+    return false
+  }
+
+  const percentageChange = getPercentageChange(
+    previousUsdOutput.toString(),
+    currentUsdOutput.toString(),
+  )
+
+  return EXCESSIVE_OUTPUT_CHANGE_CRITERIA.some(
+    ({ threshold, minInput }) =>
+      percentageChange <= threshold &&
+      usdInput.isGreaterThanOrEqualTo(minInput),
   )
 }
 

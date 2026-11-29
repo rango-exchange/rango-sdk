@@ -20,6 +20,7 @@ export {
   validateSwapRequest,
 } from './utils.js'
 export {
+  getOutputChangeWarnings,
   getPercentageChange,
   getQuoteWarnings,
   getUsdInputFrom,

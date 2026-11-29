@@ -12,10 +12,10 @@ import {
   checkErrors as checkRouteErrors,
   checkWarnings as checkRouteWarnings,
   generateResult as generateRouteResult,
+  getOutputChangeWarnings,
 } from '../quote/mod.js'
 
 import { MAX_CACHED_CONFIRMED } from './constants.js'
-import { getOutputChangeWarnings } from './warnings.js'
 
 export function getCachedQuote(
   cache: Cache<CacheSchema>,
