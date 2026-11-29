@@ -18,11 +18,7 @@ import type {
 
 import BigNumber from 'bignumber.js'
 
-import {
-  NO_RESULT_MESSAGE,
-  SdkError,
-  throwRequestError,
-} from '../../errors/mod.js'
+import { SdkError, throwRequestError } from '../../errors/mod.js'
 
 // Compares by blockchain, symbol and address; a missing and a null address are equal.
 export function isSameAsset(a: Asset, b: Asset): boolean {
@@ -150,25 +146,7 @@ export function getMinRequiredSlippage(swaps: SwapResult[]): string | null {
   )
 }
 
-type RouteFields = {
-  result: SimulationResult | null
-  diagnosisMessages?: string[] | null
-}
-
-// Checks a route response: NO_RESULT for no result or no swaps, then the swap checks.
-export function validateRoute<T extends RouteFields>(
-  route: T,
-): asserts route is T & { result: SimulationResult } {
-  const { result, diagnosisMessages } = route
-  if (!result || result.swaps.length === 0) {
-    const diagnosisMessage = diagnosisMessages?.[0]
-    throw new SdkError('NO_RESULT', NO_RESULT_MESSAGE, {
-      metadata: diagnosisMessage === undefined ? {} : { diagnosisMessage },
-    })
-  }
-  validateSwaps(result.swaps)
-}
-
+// The swap checks: BRIDGE_LIMIT for the first swap outside its limits, then UNKNOWN_SLIPPAGE.
 export function validateSwaps(swaps: SwapResult[]): void {
   for (const swap of swaps) {
     const brokenLimit = getBrokenLimit(swap)

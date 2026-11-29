@@ -37,10 +37,9 @@ export type QuotesResult = {
   _response: MultiRouteResponse
 }
 
-// One slot per server result, in the server's order.
+// The per-quote checks' outcome: one slot per server result, in the server's order.
 export type CheckedResponse = {
   response: MultiRouteResponse
   errors: (SdkError | undefined)[]
+  warnings: SdkWarning[][]
 }
-
-export type WarnedResponse = CheckedResponse & { warnings: SdkWarning[][] }

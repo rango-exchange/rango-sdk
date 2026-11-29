@@ -4,7 +4,6 @@ import type {
   SdkWarning,
 } from '../../warnings/mod.js'
 import type {
-  BestRouteResponse,
   BlockchainValidationStatus,
   SimulationResult,
   SwapResult,
@@ -37,26 +36,6 @@ export function getQuoteWarnings(
     ...getSlippageWarnings(route.swaps, slippage),
     ...getFeeWarnings(route.swaps),
     ...getDurationWarnings(route.swaps),
-  ]
-}
-
-// The warnings of a Route: the Quote warnings, then INSUFFICIENT_BALANCE.
-export function getRouteWarnings(
-  route: Pick<BestRouteResponse, 'requestAmount' | 'validationStatus'> & {
-    result: SimulationResult
-  },
-  slippage: string | undefined,
-): SdkWarning[] {
-  return [
-    ...getQuoteWarnings(
-      {
-        requestAmount: route.requestAmount,
-        outputAmount: route.result.outputAmount,
-        swaps: route.result.swaps,
-      },
-      slippage,
-    ),
-    ...getBalanceWarnings(route.validationStatus),
   ]
 }
 

@@ -1,7 +1,9 @@
+import type { Result } from '../../types.js'
 import type { SdkWarning } from '../../warnings/mod.js'
 import type {
   BestRouteRequest,
   BestRouteResponse,
+  BlockchainValidationStatus,
   SimulationResult,
 } from 'rango-sdk'
 
@@ -47,9 +49,30 @@ export type QuoteResult = {
   _response: BestRouteResponse
 }
 
+// A best-route response whose whole-response check passed: it has a result.
 export type CheckedResponse = BestRouteResponse & { result: SimulationResult }
 
-export type WarnedResponse = {
-  response: CheckedResponse
-  warnings: SdkWarning[]
-}
+/*
+ * The one Quote shape the per-quote checks run on, whichever method fetched it.
+ * A temporary name, because `Quote` is still the public `quotes()` entry data.
+ */
+export type QuoteShape = Pick<
+  BestRouteResponse,
+  'requestAmount' | 'from' | 'to'
+> &
+  Pick<SimulationResult, 'resultType' | 'swaps'> & {
+    /** `[]` when the server sends none. */
+    validationStatus: BlockchainValidationStatus[]
+    slippage?: string
+  }
+
+// A Quote's first-fetched values, which a confirm keeps.
+export type OriginalData = Pick<
+  QuoteShape,
+  'requestAmount' | 'resultType' | 'swaps' | 'validationStatus'
+>
+
+export type CachedQuote = Result<
+  QuoteShape,
+  { traceId: number | null; originalData?: OriginalData }
+>

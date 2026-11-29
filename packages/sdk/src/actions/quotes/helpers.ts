@@ -1,25 +1,17 @@
-import type {
-  CheckedResponse,
-  Quote,
-  QuotesResult,
-  WarnedResponse,
-} from './types.js'
+import type { CheckedResponse, Quote, QuotesResult } from './types.js'
 import type { Cache } from '../../cache/mod.js'
 import type { CacheSchema } from '../../types.js'
+import type { CachedQuote } from '../quote/mod.js'
 import type { MultiRouteResponse } from 'rango-sdk'
 
 import { withNewest } from '../../cache/mod.js'
 import { NO_RESULT_MESSAGE, SdkError } from '../../errors/mod.js'
-import {
-  getQuoteWarnings,
-  omitErrorFields,
-  validateRoute,
-} from '../quote/mod.js'
+import { checkErrors, checkWarnings, omitErrorFields } from '../quote/mod.js'
 
 import { MAX_CACHED_ROUTES } from './constants.js'
 
-// Throws for a failure of the whole response, and gives each server result its first error.
-export function checkErrors(response: MultiRouteResponse): CheckedResponse {
+// The whole-response check: REQUEST_FAILED for a server error, NO_RESULT with the first diagnosis message for no results.
+export function checkResponse(response: MultiRouteResponse): void {
   if (response.error) {
     throw new SdkError('REQUEST_FAILED', response.error, { cause: response })
   }
@@ -30,13 +22,37 @@ export function checkErrors(response: MultiRouteResponse): CheckedResponse {
       metadata: diagnosisMessage === undefined ? {} : { diagnosisMessage },
     })
   }
+}
 
+// Each server result as the shape the per-quote checks run on, in the server's order.
+export function toCachedQuotes(
+  response: MultiRouteResponse,
+  slippage: string | undefined,
+): CachedQuote[] {
+  return response.results.map((result) => ({
+    data: {
+      requestAmount: response.requestAmount,
+      from: response.from,
+      to: response.to,
+      resultType: result.resultType,
+      swaps: result.swaps,
+      validationStatus: [],
+      ...(slippage === undefined ? {} : { slippage }),
+    },
+    metadata: { traceId: response.traceId },
+  }))
+}
+
+// Runs the per-quote checks on each entry. An entry's Error is kept, not thrown.
+export function checkEntries(
+  response: MultiRouteResponse,
+  entries: CachedQuote[],
+): CheckedResponse {
   return {
     response,
-    errors: response.results.map((result) => {
+    errors: entries.map((entry) => {
       try {
-        // The response's diagnosis messages are about the whole request, so a Quote with no swaps gets none.
-        validateRoute({ result })
+        checkErrors(entry)
         return undefined
       } catch (error) {
         if (error instanceof SdkError) {
@@ -45,28 +61,12 @@ export function checkErrors(response: MultiRouteResponse): CheckedResponse {
         throw error
       }
     }),
+    warnings: entries.map(checkWarnings),
   }
 }
 
-export function checkWarnings(slippage: string | undefined) {
-  return ({ response, errors }: CheckedResponse): WarnedResponse => ({
-    response,
-    errors,
-    warnings: response.results.map((result) =>
-      getQuoteWarnings(
-        {
-          requestAmount: response.requestAmount,
-          outputAmount: result.outputAmount,
-          swaps: result.swaps,
-        },
-        slippage,
-      ),
-    ),
-  })
-}
-
 export function generateResult(slippage: string | undefined) {
-  return ({ response, errors, warnings }: WarnedResponse): QuotesResult => {
+  return ({ response, errors, warnings }: CheckedResponse): QuotesResult => {
     const { results, ...rest } = omitErrorFields(response)
     return {
       data: {

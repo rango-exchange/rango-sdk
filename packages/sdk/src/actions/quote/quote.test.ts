@@ -313,6 +313,35 @@ describe('quote', () => {
     expectTypeOf(warnings).toEqualTypeOf<Sdk.SdkWarning[]>()
   })
 
+  test("prices the output from the last swap's toAmount, not outputAmount", async () => {
+    const client = await createClient()
+    httpClient.getBestRoute.mockResolvedValue(
+      response({
+        result: {
+          outputAmount: '3000',
+          resultType: LegacySdk.RoutingResultType.OK,
+          swaps: [swap({ toAmount: '2400' })],
+        },
+      }),
+    )
+
+    const { warnings } = await client.quote({ ...request, slippage: '1' })
+
+    expect(warnings).toEqual([
+      {
+        type: 'HIGH_VALUE_LOSS',
+        message: "The route loses a large share of the input's USD value.",
+        metadata: {
+          inputUsdValue: 3000,
+          outputUsdValue: 2400,
+          priceImpact: -20,
+          totalFee: 0,
+          warningLevel: 'high',
+        },
+      },
+    ])
+  })
+
   test('raises HIGH_SLIPPAGE above the threshold', async () => {
     const client = await createClient()
 

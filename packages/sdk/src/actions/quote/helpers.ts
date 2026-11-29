@@ -1,38 +1,104 @@
 import type {
+  CachedQuote,
   CheckedResponse,
   QuoteResult,
+  QuoteShape,
   Route,
-  WarnedResponse,
 } from './types.js'
+import type { PricedRoute } from './warnings.js'
+import type { SdkWarning } from '../../warnings/mod.js'
 import type { BestRouteResponse } from 'rango-sdk'
 
-import { SdkError } from '../../errors/mod.js'
+import { NO_RESULT_MESSAGE, SdkError } from '../../errors/mod.js'
 
-import { toRoute, validateRoute } from './utils.js'
-import { getRouteWarnings } from './warnings.js'
+import { toRoute, validateSwaps } from './utils.js'
+import {
+  getBalanceWarnings,
+  getOutputChangeWarnings,
+  getQuoteWarnings,
+} from './warnings.js'
 
-export function checkErrors(response: BestRouteResponse): CheckedResponse {
+// The whole-response check: REQUEST_FAILED for a server error, NO_RESULT with the first diagnosis message for no result.
+export function checkResponse<
+  T extends Pick<BestRouteResponse, 'result' | 'diagnosisMessages'> &
+    Partial<Pick<BestRouteResponse, 'error'>>,
+>(response: T): asserts response is T & Pick<CheckedResponse, 'result'> {
   if (response.error) {
     throw new SdkError('REQUEST_FAILED', response.error, { cause: response })
   }
-  validateRoute(response)
-  return response
+  if (!response.result) {
+    const diagnosisMessage = response.diagnosisMessages?.[0]
+    throw new SdkError('NO_RESULT', NO_RESULT_MESSAGE, {
+      metadata: diagnosisMessage === undefined ? {} : { diagnosisMessage },
+    })
+  }
 }
 
-export function checkWarnings(slippage: string | undefined) {
-  return (response: CheckedResponse): WarnedResponse => ({
-    response,
-    warnings: getRouteWarnings(response, slippage),
-  })
+// A checked best-route response as the shape the per-quote checks run on.
+export function toCachedQuote(
+  response: CheckedResponse,
+  slippage: string | undefined,
+): CachedQuote {
+  return {
+    data: {
+      requestAmount: response.requestAmount,
+      from: response.from,
+      to: response.to,
+      resultType: response.result.resultType,
+      swaps: response.result.swaps,
+      validationStatus: response.validationStatus ?? [],
+      ...(slippage === undefined ? {} : { slippage }),
+    },
+    metadata: { traceId: response.traceId },
+  }
+}
+
+// The per-quote Errors: NO_RESULT, with no diagnosis message, for no swaps; then the swap checks.
+export function checkErrors(entry: CachedQuote): void {
+  const { swaps } = entry.data
+  if (swaps.length === 0) {
+    throw new SdkError('NO_RESULT', NO_RESULT_MESSAGE, { metadata: {} })
+  }
+  validateSwaps(swaps)
+}
+
+/*
+ * The per-quote Warnings: the price, slippage, fee and duration Warnings, then INSUFFICIENT_BALANCE, then, for an
+ * entry with original data, EXCESSIVE_OUTPUT_AMOUNT_CHANGE.
+ */
+export function checkWarnings(entry: CachedQuote): SdkWarning[] {
+  const { data, metadata } = entry
+  const priced = toPricedRoute(data)
+  return [
+    ...getQuoteWarnings(priced, data.slippage),
+    ...getBalanceWarnings(data.validationStatus),
+    ...(metadata.originalData === undefined
+      ? []
+      : getOutputChangeWarnings(toPricedRoute(metadata.originalData), priced)),
+  ]
+}
+
+// The output amount is the last swap's `toAmount`.
+function toPricedRoute(
+  quote: Pick<QuoteShape, 'requestAmount' | 'swaps'>,
+): PricedRoute {
+  const { requestAmount, swaps } = quote
+  return {
+    requestAmount,
+    outputAmount: swaps[swaps.length - 1]?.toAmount ?? '',
+    swaps,
+  }
 }
 
 export function generateResult(
+  response: CheckedResponse,
+  warnings: SdkWarning[],
   selectedWallets: Route['selectedWallets'],
   slippage: string | undefined,
-) {
-  return ({ response, warnings }: WarnedResponse): QuoteResult => ({
+): QuoteResult {
+  return {
     data: toRoute(response, selectedWallets, slippage),
     warnings,
     _response: response,
-  })
+  }
 }

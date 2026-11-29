@@ -22,10 +22,8 @@ export type ConfirmResult = {
   _response: ConfirmRouteResponse
 }
 
-// `route` is the confirm response's `result`, checked by quote's `checkErrors`.
+// `route` is the confirm response's `result`, checked by quote's `checkResponse`.
 export type CheckedResponse = {
   response: ConfirmRouteResponse
   route: CheckedRouteResponse
 }
-
-export type WarnedResponse = CheckedResponse & { warnings: SdkWarning[] }

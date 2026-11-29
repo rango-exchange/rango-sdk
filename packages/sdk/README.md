@@ -345,7 +345,7 @@ The metadata types are exported, and their fields are documented in your editor.
 
 ## Warnings
 
-A warning means the result is usable but risky. Every warning that applies is returned, never thrown, as `{ type, message, metadata }` (`SdkWarning`): switch on `type` to read `metadata`. `message` is an English sentence for developers, like `Error.message`; a UI words and translates a warning from `type` and `metadata`.
+A warning means the result is usable but risky. Every warning that applies is returned, never thrown, as `{ type, message, metadata }` (`SdkWarning`): switch on `type` to read `metadata`. `message` is an English sentence for developers, like `Error.message`; a UI words and translates a warning from `type` and `metadata`. The price, slippage, fee and duration warnings are the same whichever of `quote()`, `quotes()` or `confirm()` fetched the **Quote**, and they value the output as the last swap's `toAmount`.
 
 | Type                             | Raised when                                                     | `metadata`                                                                   | Returned by                                               |
 | -------------------------------- | --------------------------------------------------------------- | ---------------------------------------------------------------------------- | --------------------------------------------------------- |

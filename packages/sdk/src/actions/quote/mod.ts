@@ -1,10 +1,19 @@
-export { checkErrors, checkWarnings, generateResult } from './helpers.js'
+export {
+  checkErrors,
+  checkResponse,
+  checkWarnings,
+  generateResult,
+  toCachedQuote,
+} from './helpers.js'
 export { fetchQuote } from './quote.js'
 export type {
+  CachedQuote,
   CheckedResponse,
   ErrorFields,
+  OriginalData,
   QuoteRequest,
   QuoteResult,
+  QuoteShape,
   Route,
   RouteResponse,
   SelectedWallet,
@@ -16,7 +25,6 @@ export {
   loadBlockchains,
   omitErrorFields,
   omitRouteErrorFields,
-  validateRoute,
   validateSwapRequest,
 } from './utils.js'
 export {

@@ -3,15 +3,19 @@ import type { ClientState } from '../../types.js'
 import type { SelectedWallets } from '../quote/mod.js'
 
 import { throwRequestError } from '../../errors/mod.js'
-import { getBlockchainsAndValidateDestination } from '../quote/mod.js'
+import {
+  checkErrors,
+  checkWarnings,
+  getBlockchainsAndValidateDestination,
+} from '../quote/mod.js'
 
 import {
   buildConfirmRouteRequest,
-  checkErrors,
-  checkWarnings,
+  checkResponse,
   generateResult,
   getCachedQuote,
   keepAndReturnResult,
+  toCachedQuote,
 } from './helpers.js'
 
 export async function confirmQuote(
@@ -36,9 +40,17 @@ export async function confirmQuote(
       buildConfirmRouteRequest(quote, selectedWallets, destination),
       { signal: options.signal },
     )
-    .then(checkErrors)
-    .then(checkWarnings(quote))
-    .then(generateResult(selectedWallets, quote.slippage))
+    .then((response) => {
+      const checked = checkResponse(response)
+      const entry = toCachedQuote(quote, checked)
+      checkErrors(entry)
+      return generateResult(
+        checked,
+        checkWarnings(entry),
+        selectedWallets,
+        quote.slippage,
+      )
+    })
     .then(keepAndReturnResult(cache))
     .catch((cause: unknown) => throwRequestError(cause, options.signal))
 }

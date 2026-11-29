@@ -22,6 +22,9 @@ export type LegacyClient = Pick<
   | 'reportFailure'
 >
 
+// A result and what is known about the call that produced it. Internal: not exported from the package entry.
+export type Result<T, M> = { data: T; metadata: M }
+
 export type RequestOptions = {
   signal?: AbortSignal
 }
