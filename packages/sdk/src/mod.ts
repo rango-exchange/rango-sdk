@@ -22,7 +22,6 @@ export type {
   QuoteEntry,
   QuoteRequest,
   QuoteResult,
-  QuotesData,
   QuotesOptions,
   QuotesReq,
   QuotesResult,
@@ -53,7 +52,7 @@ export type {
   SdkErrorOptions,
   SdkErrorType,
 } from './errors/mod.js'
-export type { CacheSchema, ReadonlyCache, RequestOptions } from './types.js'
+export type { RequestOptions, Result } from './types.js'
 export type {
   ExcessiveOutputAmountChangeWarningMetadata,
   HighFeeWarningMetadata,

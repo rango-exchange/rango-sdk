@@ -1,11 +1,13 @@
 import type {
   CachedQuote,
   CheckedResponse,
+  Quote,
   QuoteResult,
-  QuoteShape,
   Route,
 } from './types.js'
 import type { PricedRoute } from './warnings.js'
+import type { Cache } from '../../cache/mod.js'
+import type { CacheSchema } from '../../types.js'
 import type { SdkWarning } from '../../warnings/mod.js'
 import type { BestRouteResponse } from 'rango-sdk'
 
@@ -17,6 +19,22 @@ import {
   getOutputChangeWarnings,
   getQuoteWarnings,
 } from './warnings.js'
+
+// A copy of the cached Quote with this request ID. INVALID_INPUT `NOT_FOUND` when none is cached.
+export function getCachedQuote(
+  cache: Cache<CacheSchema>,
+  requestId: string,
+): CachedQuote {
+  const cached = cache.get('quotes')?.get(requestId)
+  if (cached === undefined) {
+    throw new SdkError(
+      'INVALID_INPUT',
+      "`requestId` isn't in the client's cache: pass the request ID of one of the last 100 Quotes this client cached.",
+      { metadata: { field: 'requestId', reason: 'NOT_FOUND' } },
+    )
+  }
+  return structuredClone(cached)
+}
 
 // The whole-response check: REQUEST_FAILED for a server error, NO_RESULT with the first diagnosis message for no result.
 export function checkResponse<
@@ -80,7 +98,7 @@ export function checkWarnings(entry: CachedQuote): SdkWarning[] {
 
 // The output amount is the last swap's `toAmount`.
 function toPricedRoute(
-  quote: Pick<QuoteShape, 'requestAmount' | 'swaps'>,
+  quote: Pick<Quote, 'requestAmount' | 'swaps'>,
 ): PricedRoute {
   const { requestAmount, swaps } = quote
   return {

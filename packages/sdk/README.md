@@ -37,7 +37,7 @@ import { client } from './rango.js'
 
 ## Methods
 
-`quote()` and `confirm()` resolve to `{ data, warnings, _response }`; `quotes()` to `{ data, _response }`, with warnings on each entry. Build on `data`; `warnings` are the [warnings](#warnings) that apply; `_response` is the legacy API's raw response, an escape hatch (to log `traceId`, say). Results are plain JSON.
+`quote()` and `confirm()` resolve to `{ data, warnings, _response }`; `quotes()` to `{ data, metadata }`, with warnings on each entry. Build on `data`; `warnings` are the [warnings](#warnings) that apply; `_response` is the legacy API's raw response, an escape hatch (to log `traceId`, say). Results are plain JSON.
 
 `quotes()` and `confirm()` take their required inputs, then an optional `{ req, signal }`; `quote()` takes one request, then an optional `{ signal }`.
 
@@ -46,7 +46,7 @@ import { client } from './rango.js'
 Every available **Quote** for a swap, without a wallet.
 
 ```ts
-const { data } = await client.quotes(
+const { data, metadata } = await client.quotes(
   { blockchain: 'ETH', symbol: 'ETH', address: null },
   {
     blockchain: 'BSC',
@@ -60,25 +60,33 @@ const { data } = await client.quotes(
 
 `req` (`QuotesReq`) takes the request's optional fields, such as `slippage`, swapper filters and the affiliate fields.
 
-`data.quotes` has one `{ data, warnings, error? }` entry per server result, in its order; one bad **Quote** never fails the call. An entry's `error` (the first of `NO_RESULT`, `BRIDGE_LIMIT` or `UNKNOWN_SLIPPAGE` that fails) is attached, not thrown: disable that **Quote**, since `confirm()` doesn't check it.
+`data` has one entry per server result, in its order; one bad **Quote** never fails the call. Each entry is `{ data, metadata }`: `data` is the **Quote** (`requestAmount`, `from`, `to`, `resultType`, `swaps`, `validationStatus` and the request's `slippage`), and `metadata` holds its `requestId`, `warnings`, `scores`, `tags` and an optional `error`. An entry's `error` (the first of `NO_RESULT`, `BRIDGE_LIMIT` or `UNKNOWN_SLIPPAGE` that fails) is attached, not thrown: disable that **Quote**, since `confirm()` doesn't check it. The top-level `metadata` holds the call's `routeId` and the server's `traceId` (or `null`).
 
-A successful call caches every returned **Quote** for `confirm()`; see [`client.cache`](#clientcache).
+A successful call caches every returned **Quote** by its request ID for `confirm()`, and the call's route ID; see [the cache](#the-cache). Pass a cached route ID alone to read the result again, synchronously and without a request:
+
+```ts
+const again = client.quotes(metadata.routeId) // the same QuotesResult
+```
+
+Entries whose **Quote** the cache has dropped are left out.
+
+- Throws (from `quotes(routeId)`, synchronously): `INVALID_INPUT` (`routeId`: `NOT_FOUND`) when the route ID isn't cached, or none of its **Quotes** are.
 
 - Throws: `INVALID_INPUT`, `REQUEST_CANCELED`, `NO_RESULT`, `BAD_REQUEST`, `UNAUTHORIZED`, `FORBIDDEN`, `NOT_FOUND`, `TOO_MANY_REQUESTS`, `SERVER_ERROR`, `REQUEST_FAILED`.
 - Warnings per entry: those of `quote()` except `INSUFFICIENT_BALANCE`.
 
 ### `confirm()`
 
-Turns the chosen **Quote** into a **Route** for the user's wallets. Pass its `requestId`; `confirm()` reads the **Quote** from the [cache](#clientcache).
+Turns the chosen **Quote** into a **Route** for the user's wallets. Pass its entry's `metadata.requestId`; `confirm()` reads the **Quote** from the [cache](#the-cache).
 
 ```ts
-const chosen = data.quotes.find((entry) => !entry.error)
+const chosen = data.find((entry) => !entry.metadata.error)
 const selectedWallets = {
   ETH: { address: '0x...', walletId: 'metamask' },
   BSC: { address: '0x...', walletId: 'metamask' },
 }
 const { data: route, warnings } = await client.confirm(
-  chosen.data.requestId,
+  chosen.metadata.requestId,
   selectedWallets,
 )
 ```
@@ -87,9 +95,9 @@ const { data: route, warnings } = await client.confirm(
 
 `req` (`ConfirmReq`) takes an optional `destination`, checked as in `quote()`. `data` is a `Route`, the same type `quote()` returns, with your `selectedWallets` and the **Quote**'s `slippage` merged in.
 
-The client keeps a copy of the result for [`execute()`](#execute) in the [cache](#clientcache)'s `confirmed` slot, for the last 10 confirms; confirming the same **Quote** again replaces it.
+The client keeps a copy of the result for [`execute()`](#execute) in the [cache](#the-cache), for the last 10 confirms; confirming the same **Quote** again replaces it.
 
-- Throws: `INVALID_INPUT` (`requestId`: `NOT_FOUND`), then those of `quote()`.
+- Throws: `INVALID_INPUT` (`requestId`: `NOT_FOUND`, when the **Quote** isn't among the last 100 the client cached), then those of `quote()`.
 - Warnings: those of `quote()`, plus `EXCESSIVE_OUTPUT_AMOUNT_CHANGE`.
 
 ### `quote()`
@@ -105,29 +113,23 @@ const { data: route, warnings } = await client.quote({
 })
 ```
 
-`selectedWallets` is as in `confirm()`. `data` is a `Route`, as from `confirm()`, with the request's `selectedWallets` and `slippage` merged in. A set `destination` is checked against `to`'s blockchain in the [blockchain list](#clientcache), fetched with the call's `signal` if not yet cached; a failed fetch caches nothing.
+`selectedWallets` is as in `confirm()`. `data` is a `Route`, as from `confirm()`, with the request's `selectedWallets` and `slippage` merged in. A set `destination` is checked against `to`'s blockchain in the [blockchain list](#the-cache), fetched with the call's `signal` if not yet cached; a failed fetch caches nothing.
 
 With `checkPrerequisites: false` the server skips the balance check: no `INSUFFICIENT_BALANCE`, and `createTransaction` may refuse the request ID.
 
 - Throws: `INVALID_INPUT`, `REQUEST_CANCELED`, `NO_RESULT`, `BAD_REQUEST`, `UNAUTHORIZED`, `FORBIDDEN`, `NOT_FOUND`, `TOO_MANY_REQUESTS`, `SERVER_ERROR`, `REQUEST_FAILED`, `BRIDGE_LIMIT`, `UNKNOWN_SLIPPAGE`.
 - Warnings: `HIGH_VALUE_LOSS`, `UNKNOWN_PRICE`, `INSUFFICIENT_SLIPPAGE`, `HIGH_SLIPPAGE`, `HIGH_FEE`, `LONG_DURATION`, `INSUFFICIENT_BALANCE`.
 
-### `client.cache`
+### The cache
 
-Each client keeps its own in-memory cache, which the SDK fills. Read it with `get`:
+Each client keeps its own private, in-memory cache, which the SDK fills and reads; nothing outside the client can read or change it.
 
-```ts
-const quotes = client.cache.get('quotes') // ReadonlyMap<string, ReadonlyMap<string, Quote>>, or undefined
-const quote = client.cache.get('quotes')?.get(routeId)?.get(requestId) // a Quote, or undefined
-const confirmed = client.cache.get('confirmed') // ReadonlyMap<string, ConfirmResult>, or undefined
-const blockchains = client.cache.get('blockchains') // readonly BlockchainMeta[], or undefined
-```
+- **Quotes**: the last 100 **Quotes** of successful `quotes()` calls, by request ID, for `confirm()`. The oldest is dropped first.
+- **Route IDs**: the last 10 route IDs of successful `quotes()` calls, for `quotes(routeId)`. A repeated route ID replaces its entry and becomes the newest.
+- **Confirmed Routes**: the results of successful `confirm()` calls, by request ID: the **Routes** `execute()` can start. The client keeps the last 10 and drops the oldest; confirming a request ID again replaces its entry and makes it the newest. `execute()` drops an entry once it has stored the **Execution**.
+- **Blockchain list**: the list `quote()` and `confirm()` check a `destination` against. It is fetched on first need, kept for the client's lifetime and never refetched; a failed fetch caches nothing.
 
-- `quotes`: the **Quotes** of successful `quotes()` calls, keyed by route ID, then by request ID. The client keeps the last 10 route IDs and drops the oldest.
-- `confirmed`: the results of successful `confirm()` calls, keyed by request ID: the **Routes** `execute()` can start. The client keeps the last 10 and drops the oldest; confirming a request ID again replaces its entry and makes it the newest. `execute()` drops an entry once it has stored the **Execution**.
-- `blockchains`: the blockchain list `quote()` and `confirm()` check a `destination` against. It is fetched on first need, kept for the client's lifetime and never refetched; a failed fetch caches nothing.
-
-The cache is read-only: don't mutate what you read.
+Everything is copied in and out, so changing a result never changes what the client keeps.
 
 ## Execution
 
@@ -230,7 +232,7 @@ await client.execute(route.requestId, {
 
 `ExecutionOptions`: `transactionOptions` is sent to `/tx/create` for every step (`slippage` required, `infiniteApprove` and `validations` sent as given); `swapMode`, `'swap'` (the default) or `'refuel'`, is only stored. The SDK stores a copy, so changing the object afterwards changes nothing.
 
-- **A new Execution:** pass the `requestId` of a **Route** `confirm()` returned. It resolves once the **Execution** is stored and its first task has started, and the **Route** leaves the [cache](#clientcache)'s `confirmed` slot.
+- **A new Execution:** pass the `requestId` of a **Route** `confirm()` returned. It resolves once the **Execution** is stored and its first task has started, and the **Route** leaves the [cache](#the-cache).
 - **A `BLOCKED` Execution:** call `execute(requestId)` with no options to run its wallet checks again. Call it on every wallet event (connect, account, network), never from a `stepEvent` or `changed` handler, so unblocking never loops into network prompts.
 - **Any other stored Execution** is left as it is, and given options are ignored. An ended one is final: a new attempt starts from a new **Quote**.
 
@@ -325,21 +327,21 @@ try {
 }
 ```
 
-| Type                | Thrown when                                                                                                                                                                                                                                              | `metadata`                               |
-| ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------- |
-| `INVALID_INPUT`     | An input is invalid, before any request. `to`: `SAME_ASSET`; `amount`: `NOT_A_NUMBER`, `NOT_POSITIVE`; `requestId`: `NOT_FOUND`; `destination`: `NO_ADDRESS_PATTERNS`, `PATTERN_MISMATCH`; `options`: `MISSING`; `execution`: `MISSING`.                 | `{ field, reason }`                      |
-| `REQUEST_CANCELED`  | The `signal` aborted, including a timeout.                                                                                                                                                                                                               | none                                     |
-| `NO_RESULT`         | No route: no result, or a result with no swaps.                                                                                                                                                                                                          | `{ diagnosisMessage? }`                  |
-| `BAD_REQUEST`       | HTTP 400.                                                                                                                                                                                                                                                | none                                     |
-| `UNAUTHORIZED`      | HTTP 401.                                                                                                                                                                                                                                                | none                                     |
-| `FORBIDDEN`         | HTTP 403.                                                                                                                                                                                                                                                | none                                     |
-| `NOT_FOUND`         | HTTP 404.                                                                                                                                                                                                                                                | none                                     |
-| `TOO_MANY_REQUESTS` | HTTP 429.                                                                                                                                                                                                                                                | none                                     |
-| `SERVER_ERROR`      | HTTP 500 to 599.                                                                                                                                                                                                                                         | none                                     |
-| `REQUEST_FAILED`    | Any other HTTP, network or API error; its code and trace ID are on `cause`. For an [execution method](#execution), the execution engine can't be loaded, paused or store the **Execution**, or `delete()` can't remove it, with core's error as `cause`. | none                                     |
-| `BRIDGE_LIMIT`      | A swap's input amount is outside its limits.                                                                                                                                                                                                             | `{ swap, limit, limitValue, exclusive }` |
-| `UNKNOWN_SLIPPAGE`  | Rango failed to compute a swap's slippage.                                                                                                                                                                                                               | none                                     |
-| `CLIENT_PAUSED`     | `execute()` of a new **Route**, or `cancel()`, in a paused client.                                                                                                                                                                                       | none                                     |
+| Type                | Thrown when                                                                                                                                                                                                                                                      | `metadata`                               |
+| ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------- |
+| `INVALID_INPUT`     | An input is invalid, before any request. `to`: `SAME_ASSET`; `amount`: `NOT_A_NUMBER`, `NOT_POSITIVE`; `requestId`: `NOT_FOUND`; `routeId`: `NOT_FOUND`; `destination`: `NO_ADDRESS_PATTERNS`, `PATTERN_MISMATCH`; `options`: `MISSING`; `execution`: `MISSING`. | `{ field, reason }`                      |
+| `REQUEST_CANCELED`  | The `signal` aborted, including a timeout.                                                                                                                                                                                                                       | none                                     |
+| `NO_RESULT`         | No route: no result, or a result with no swaps.                                                                                                                                                                                                                  | `{ diagnosisMessage? }`                  |
+| `BAD_REQUEST`       | HTTP 400.                                                                                                                                                                                                                                                        | none                                     |
+| `UNAUTHORIZED`      | HTTP 401.                                                                                                                                                                                                                                                        | none                                     |
+| `FORBIDDEN`         | HTTP 403.                                                                                                                                                                                                                                                        | none                                     |
+| `NOT_FOUND`         | HTTP 404.                                                                                                                                                                                                                                                        | none                                     |
+| `TOO_MANY_REQUESTS` | HTTP 429.                                                                                                                                                                                                                                                        | none                                     |
+| `SERVER_ERROR`      | HTTP 500 to 599.                                                                                                                                                                                                                                                 | none                                     |
+| `REQUEST_FAILED`    | Any other HTTP, network or API error; its code and trace ID are on `cause`. For an [execution method](#execution), the execution engine can't be loaded, paused or store the **Execution**, or `delete()` can't remove it, with core's error as `cause`.         | none                                     |
+| `BRIDGE_LIMIT`      | A swap's input amount is outside its limits.                                                                                                                                                                                                                     | `{ swap, limit, limitValue, exclusive }` |
+| `UNKNOWN_SLIPPAGE`  | Rango failed to compute a swap's slippage.                                                                                                                                                                                                                       | none                                     |
+| `CLIENT_PAUSED`     | `execute()` of a new **Route**, or `cancel()`, in a paused client.                                                                                                                                                                                               | none                                     |
 
 The metadata types are exported, and their fields are documented in your editor.
 

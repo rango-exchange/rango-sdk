@@ -189,7 +189,9 @@ describe('the execution keys', () => {
     expect('indexedDB' in globalThis).toBe(false)
     const client = await createClient()
 
-    const { requestId } = await cacheQuote(client)
+    const {
+      metadata: { requestId },
+    } = await cacheQuote(client)
     const confirmed = await client.confirm(requestId, SELECTED_WALLETS, {
       req: { destination: DESTINATION },
     })
@@ -225,7 +227,9 @@ describe('the execution keys', () => {
     expect(httpClient.createTransaction).not.toHaveBeenCalled()
     expect(requests).toEqual([])
 
-    const { requestId } = await cacheQuote(client)
+    const {
+      metadata: { requestId },
+    } = await cacheQuote(client)
     const confirmed = await client.confirm(requestId, SELECTED_WALLETS)
     const quoted = await client.quote({
       from: ETH,
@@ -274,7 +278,9 @@ describe('the execution keys', () => {
       },
     )
 
-    const { requestId } = await cacheQuote(client)
+    const {
+      metadata: { requestId },
+    } = await cacheQuote(client)
     const confirmed = await client.confirm(requestId, SELECTED_WALLETS)
     const quoted = await client.quote({
       from: ETH,

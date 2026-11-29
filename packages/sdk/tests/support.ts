@@ -168,9 +168,10 @@ export async function createClient(
 
 export type QuoteOverrides = Partial<
   Pick<
-    Sdk.Quote,
-    'requestId' | 'outputAmount' | 'swaps' | 'requestAmount' | 'to'
-  > & { routeId: string }
+    LegacySdk.MultiRouteSimulationResult,
+    'requestId' | 'outputAmount' | 'swaps'
+  > &
+    Pick<LegacySdk.MultiRouteResponse, 'requestAmount' | 'to' | 'routeId'>
 >
 
 // A `getAllRoutes` response holding one Quote.
@@ -201,12 +202,12 @@ export function quotesResponse(
   }
 }
 
-// Caches one Quote through `quotes()` and returns it; a `null` slippage requests it without one.
+// Caches one Quote through `quotes()` and returns its entry; a `null` slippage requests it without one.
 export async function cacheQuote(
   client: Sdk.RangoClient,
   overrides: QuoteOverrides = {},
   slippage: string | null = '1.5',
-): Promise<Sdk.Quote> {
+): Promise<Sdk.QuoteEntry> {
   httpClient.getAllRoutes.mockResolvedValueOnce(quotesResponse(overrides))
   const { data } = await client.quotes(
     ETH,
@@ -214,11 +215,11 @@ export async function cacheQuote(
     '1',
     slippage === null ? {} : { req: { slippage } },
   )
-  const cached = data.quotes[0]?.data
-  if (!cached) {
+  const [entry] = data
+  if (!entry) {
     throw new Error('quotes() returned no Quote')
   }
-  return cached
+  return entry
 }
 
 export const BAD_REQUEST = 400

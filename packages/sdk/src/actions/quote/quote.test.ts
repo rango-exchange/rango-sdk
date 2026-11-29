@@ -469,7 +469,6 @@ describe('quote', () => {
       selectedWallets: SENT_SELECTED_WALLETS,
     })
     expect(httpClient.getBlockchains).not.toHaveBeenCalled()
-    expect(client.cache.get('blockchains')).toBeUndefined()
   })
 
   test.each([
@@ -516,13 +515,11 @@ describe('quote', () => {
   test('fetches the blockchain list once on a cold cache, with no signal, and caches it', async () => {
     const client = await createClient()
 
-    expect(client.cache.get('blockchains')).toBeUndefined()
     await client.quote(request)
 
     expect(httpClient.getBlockchains.mock.calls).toStrictEqual([
       [{ signal: undefined }],
     ])
-    expect(client.cache.get('blockchains')).toStrictEqual(blockchains)
     expect(httpClient.getBestRoute).toHaveBeenCalledOnce()
   })
 
@@ -549,7 +546,6 @@ describe('quote', () => {
         metadata: { field: 'destination', reason: 'NO_ADDRESS_PATTERNS' },
       })
     }
-    expect(client.cache.get('blockchains')).toStrictEqual([])
     expect(httpClient.getBlockchains).toHaveBeenCalledOnce()
   })
 
@@ -576,13 +572,11 @@ describe('quote', () => {
       type: 'SERVER_ERROR',
       message: 'Server is down',
     })
-    expect(client.cache.get('blockchains')).toBeUndefined()
     expect(httpClient.getBestRoute).not.toHaveBeenCalled()
 
     await client.quote(request)
 
     expect(httpClient.getBlockchains).toHaveBeenCalledTimes(2)
-    expect(client.cache.get('blockchains')).toStrictEqual(blockchains)
     expect(httpClient.getBestRoute).toHaveBeenCalledOnce()
   })
 
@@ -599,7 +593,6 @@ describe('quote', () => {
     )
 
     expect(error).toHaveProperty('type', 'REQUEST_CANCELED')
-    expect(client.cache.get('blockchains')).toBeUndefined()
     expect(httpClient.getBestRoute).not.toHaveBeenCalled()
   })
 
@@ -608,19 +601,14 @@ describe('quote', () => {
     const second = await createClient()
 
     await first.quote(request)
+    await second.quote(request)
 
-    expect(first.cache.get('blockchains')).toBeDefined()
-    expect(second.cache.get('blockchains')).toBeUndefined()
+    expect(httpClient.getBlockchains).toHaveBeenCalledTimes(2)
   })
 
-  test('types the blockchains slot, and has no metadata slot', async () => {
+  test('has no metadata() method', async () => {
     const client = await createClient()
 
-    expectTypeOf(client.cache.get('blockchains')).toEqualTypeOf<
-      readonly Sdk.BlockchainMeta[] | undefined
-    >()
-    // @ts-expect-error there is no metadata slot
-    void client.cache.get('metadata')
     // @ts-expect-error there is no metadata() method
     void client.metadata
   })

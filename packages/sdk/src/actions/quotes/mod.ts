@@ -1,8 +1,7 @@
-export { fetchQuotes } from './quotes.js'
+export { fetchQuotes, readQuotes } from './quotes.js'
 export type {
-  Quote,
+  CachedRoute,
   QuoteEntry,
-  QuotesData,
   QuotesOptions,
   QuotesReq,
   QuotesResult,

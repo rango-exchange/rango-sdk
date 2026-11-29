@@ -7,13 +7,13 @@ import {
   checkErrors,
   checkWarnings,
   getBlockchainsAndValidateDestination,
+  getCachedQuote,
 } from '../quote/mod.js'
 
 import {
   buildConfirmRouteRequest,
   checkResponse,
   generateResult,
-  getCachedQuote,
   keepAndReturnResult,
   toCachedQuote,
 } from './helpers.js'
@@ -25,30 +25,30 @@ export async function confirmQuote(
   options: ConfirmOptions = {},
 ): Promise<ConfirmResult> {
   const { httpClient, cache } = state
-  const quote = getCachedQuote(cache, requestId)
+  const cached = getCachedQuote(cache, requestId)
   const destination = options.req?.destination
   await getBlockchainsAndValidateDestination(
     httpClient,
     cache,
     destination,
-    quote.to.blockchain,
+    cached.data.to.blockchain,
     options.signal,
   )
 
   return httpClient
     .confirmRoute(
-      buildConfirmRouteRequest(quote, selectedWallets, destination),
+      buildConfirmRouteRequest(requestId, selectedWallets, destination),
       { signal: options.signal },
     )
     .then((response) => {
       const checked = checkResponse(response)
-      const entry = toCachedQuote(quote, checked)
+      const entry = toCachedQuote(cached, checked)
       checkErrors(entry)
       return generateResult(
         checked,
         checkWarnings(entry),
         selectedWallets,
-        quote.slippage,
+        cached.data.slippage,
       )
     })
     .then(keepAndReturnResult(cache))

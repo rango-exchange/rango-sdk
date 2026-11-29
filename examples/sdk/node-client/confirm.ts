@@ -1,4 +1,4 @@
-import type { QuotesData } from '@rango-dev/sdk'
+import type { QuotesResult } from '@rango-dev/sdk'
 
 import { SdkError } from '@rango-dev/sdk'
 
@@ -9,25 +9,24 @@ import { printWarnings } from './warnings.js'
 
 const TIMEOUT_MS = 30_000
 
-export async function confirmFirstQuote(quotes: QuotesData) {
+export async function confirmFirstQuote(quotes: QuotesResult) {
   // confirm() doesn't check a Quote's error, so don't offer a Quote whose entry has one.
-  const entry = quotes.quotes.find((candidate) => !candidate.error)
+  const entry = quotes.data.find((candidate) => !candidate.metadata.error)
   if (!entry) {
     console.log('No Quote can be confirmed.')
     return
   }
-  const quote = entry.data
 
   try {
-    // confirm() reads the Quote by its request ID from the Quotes the client's last 10 successful quotes() cached.
+    // confirm() reads the Quote by its request ID from the last 100 Quotes the client cached.
     const { data: route, warnings } = await client.confirm(
-      quote.requestId,
+      entry.metadata.requestId,
       selectedWallets,
       { signal: AbortSignal.timeout(TIMEOUT_MS) },
     )
 
     console.log(
-      `Confirmed route: ${route.requestAmount} ${route.from.symbol} -> ${route.result.outputAmount} ${route.to.symbol} (quoted ${quote.outputAmount}, slippage: ${route.slippage ?? 'none'})`,
+      `Confirmed route: ${route.requestAmount} ${route.from.symbol} -> ${route.result.outputAmount} ${route.to.symbol} (slippage: ${route.slippage ?? 'none'})`,
     )
     console.log(
       `Confirmed for wallets: ${JSON.stringify(route.selectedWallets)}`,

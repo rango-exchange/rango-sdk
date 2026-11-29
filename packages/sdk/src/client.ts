@@ -15,7 +15,6 @@ import type {
   CacheSchema,
   ClientState,
   LegacyClient,
-  ReadonlyCache,
   RequestOptions,
 } from './types.js'
 import type { Asset } from 'rango-sdk'
@@ -32,6 +31,7 @@ import {
   getAllExecutions,
   getExecution,
   pauseExecutions,
+  readQuotes,
   resumeExecutions,
   startOrUnblockExecution,
 } from './actions/mod.js'
@@ -40,13 +40,6 @@ import { resolveConfig } from './configs.js'
 import { SdkError, throwSdkError } from './errors/mod.js'
 
 export class RangoClient {
-  /**
-   * What this client has cached. Read only.
-   *
-   * @see https://github.com/rango-exchange/rango-sdk/blob/main/packages/sdk/README.md#clientcache
-   */
-  readonly cache: ReadonlyCache
-
   /**
    * The Executions stored in this browser, each as a `HistoryItem`.
    *
@@ -84,7 +77,6 @@ export class RangoClient {
       this.#config.baseUrl,
     )
     this.#cache = new Cache()
-    this.cache = { get: (key) => this.#cache.get(key) }
     this.history = {
       get: async (requestId) => getExecution(this.#state(), requestId),
       getAll: async () => getAllExecutions(this.#state()),
@@ -118,15 +110,37 @@ export class RangoClient {
   }
 
   /**
+   * The entries of an earlier `quotes()` call, from the cache, without a request.
+   *
+   * Each entry shows its current cached Quote, run through the same checks as a fresh call. Quotes evicted since
+   * are skipped. The client keeps the last 10 route IDs and the last 100 Quotes.
+   *
+   * @param routeId - The `metadata.routeId` of a result one of this client's `quotes()` calls returned.
+   * @returns `data`: one entry per cached Quote, in the server's order. `metadata`: the route ID and the
+   * `/routing/bests` trace ID.
+   * @throws {@link SdkError} synchronously: `INVALID_INPUT` with `{ field: 'routeId', reason: 'NOT_FOUND' }` when the
+   * route ID isn't cached, or none of its Quotes are.
+   * @example
+   * ```ts
+   * const { metadata } = await client.quotes(from, to, '1')
+   * // Later, without a request:
+   * const { data: entries } = client.quotes(metadata.routeId)
+   * ```
+   * @see https://github.com/rango-exchange/rango-sdk/blob/main/packages/sdk/README.md#quotes
+   */
+  quotes(routeId: string): QuotesResult
+  /**
    * Every available Quote for a swap, without a wallet.
    *
-   * Each successful call caches the returned Quotes for `confirm()`.
+   * Each successful call caches its Quotes by request ID, for `confirm()`, and its route ID, for `quotes(routeId)`.
    *
-   * @returns `data.quotes`: one entry per server result, with its `warnings`. An entry's `error` is attached, not thrown.
+   * @returns `data`: one entry per server result, in the server's order, each with its Quote in `data` and its
+   * `requestId`, `warnings`, `scores`, `tags` and any `error` in `metadata`. An entry's `error` is attached, not
+   * thrown. `metadata`: the `routeId` and `traceId`.
    * @throws {@link SdkError}
    * @example
    * ```ts
-   * const { data } = await client.quotes(
+   * const { data: entries, metadata } = await client.quotes(
    *   { blockchain: 'ETH', symbol: 'ETH', address: null },
    *   {
    *     blockchain: 'BSC',
@@ -136,16 +150,25 @@ export class RangoClient {
    *   '1',
    *   { req: { slippage: '1' } },
    * )
+   * const usable = entries.filter((entry) => !entry.metadata.error)
    * ```
    * @see https://github.com/rango-exchange/rango-sdk/blob/main/packages/sdk/README.md#quotes
    */
-  async quotes(
+  quotes(
     from: Asset,
     to: Asset,
     amount: string,
     options?: QuotesOptions,
-  ): Promise<QuotesResult> {
-    return fetchQuotes(this.#state(), from, to, amount, options)
+  ): Promise<QuotesResult>
+  quotes(
+    ...args:
+      | [routeId: string]
+      | [from: Asset, to: Asset, amount: string, options?: QuotesOptions]
+  ): QuotesResult | Promise<QuotesResult> {
+    if (args.length === 1) {
+      return readQuotes(this.#cache, args[0])
+    }
+    return fetchQuotes(this.#state(), ...args)
   }
 
   /**
@@ -154,18 +177,18 @@ export class RangoClient {
    * A set `req.destination` is checked as in `quote()`. A copy of the result is kept in the cache's
    * `confirmed` slot for `execute()`, for the last 10 confirms; confirming the same Quote again replaces it.
    *
-   * @param requestId - The `requestId` of a Quote cached by `quotes()`.
+   * @param requestId - The `metadata.requestId` of a `quotes()` entry. The client keeps the last 100 Quotes.
    * @returns `data`: a Route, and the `warnings` that apply.
    * @throws {@link SdkError}
    * @example
    * ```ts
-   * const chosen = data.quotes.find((entry) => !entry.error)
+   * const chosen = entries.find((entry) => !entry.metadata.error)
    * const selectedWallets = {
    *   ETH: { address: '0x...', walletId: 'metamask' },
    *   BSC: { address: '0x...', walletId: 'metamask' },
    * }
    * const { data: route, warnings } = await client.confirm(
-   *   chosen.data.requestId,
+   *   chosen.metadata.requestId,
    *   selectedWallets,
    * )
    * ```

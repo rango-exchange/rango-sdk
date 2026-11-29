@@ -2,14 +2,14 @@
 
 - `rango.ts` creates the client with `new RangoClient({ apiKey })` and exports it.
 - `quotes.ts` fetches **Quotes** for a swap, with the affiliate fields in `req`, and prints them.
-- `confirm.ts` confirms the first **Quote** without an `error` into a **Route**, by its `requestId`.
+- `confirm.ts` confirms the first **Quote** without an `error` into a **Route**, by its entry's `metadata.requestId`.
 - `quote.ts` fetches the single best **Route** for the wallets in `selectedWallets`.
 - `warnings.ts` describes each warning by its `type`.
 - `invalid-input.ts` points at the `field` of an `INVALID_INPUT`.
 
 Execution (`execute()` and the other [execution methods](../../../packages/sdk/README.md#execution)) is browser only, so this example doesn't run swaps.
 
-Each module handles `SdkError` by `type`. For what the client caches, see [`client.cache`](../../../packages/sdk/README.md#clientcache).
+Each module handles `SdkError` by `type`. For what the client caches, see [the cache](../../../packages/sdk/README.md#the-cache).
 
 ### Requirements:
 

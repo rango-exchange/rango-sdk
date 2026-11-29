@@ -37,7 +37,9 @@ async function confirmCached(
   overrides: QuoteOverrides = {},
   options: { signal?: AbortSignal } = {},
 ): Promise<Sdk.ConfirmResult> {
-  const { requestId } = await cacheQuote(client, overrides)
+  const {
+    metadata: { requestId },
+  } = await cacheQuote(client, overrides)
   return client.confirm(requestId, SELECTED_WALLETS, {
     req: { destination: DESTINATION },
     ...options,
@@ -148,7 +150,9 @@ describe('confirm', () => {
 
   test('confirms a Quote from an earlier quotes() after a later one with another route ID', async () => {
     const client = await createClient()
-    const { requestId } = await cacheQuote(client, {
+    const {
+      metadata: { requestId },
+    } = await cacheQuote(client, {
       routeId: 'route-a',
       requestId: 'earlier',
     })
@@ -163,44 +167,15 @@ describe('confirm', () => {
 
   test.each([
     [
-      'whose route ID 10 later quotes() dropped',
+      'after 10 later quotes() calls with other route IDs',
       Array.from({ length: 10 }, (_, index) => `route-${index}`),
     ],
-    ['whose route ID a later quotes() replaced', ['route-a']],
-  ])(
-    'throws NOT_FOUND without sending a request for a request ID %s',
-    async (_, laterRouteIds) => {
-      const client = await createClient()
-      const { requestId } = await cacheQuote(client, {
-        routeId: 'route-a',
-        requestId: 'earlier',
-      })
-      for (const routeId of laterRouteIds) {
-        await cacheQuote(client, { routeId, requestId: `later-${routeId}` })
-      }
-
-      const error = await confirmError(
-        client.confirm(requestId, SELECTED_WALLETS),
-      )
-
-      expect(error).toMatchObject({
-        type: 'INVALID_INPUT',
-        metadata: { field: 'requestId', reason: 'NOT_FOUND' },
-      })
-      expect(httpClient.confirmRoute).not.toHaveBeenCalled()
-    },
-  )
-
-  test('confirms the oldest of the last 10 route IDs', async () => {
+    ['after a later quotes() with the same route ID', ['route-a']],
+  ])('confirms a cached Quote %s', async (_, laterRouteIds) => {
     const client = await createClient()
-    const { requestId } = await cacheQuote(client, {
-      routeId: 'route-a',
-      requestId: 'oldest',
-    })
-    const laterRouteIds = Array.from(
-      { length: 9 },
-      (_, index) => `route-${index}`,
-    )
+    const {
+      metadata: { requestId },
+    } = await cacheQuote(client, { routeId: 'route-a', requestId: 'earlier' })
     for (const routeId of laterRouteIds) {
       await cacheQuote(client, { routeId, requestId: `later-${routeId}` })
     }
@@ -208,14 +183,44 @@ describe('confirm', () => {
     await client.confirm(requestId, SELECTED_WALLETS)
 
     expect(httpClient.confirmRoute.mock.lastCall?.[0]).toMatchObject({
-      requestId: 'oldest',
+      requestId: 'earlier',
+    })
+  })
+
+  test('throws NOT_FOUND without sending a request for the oldest Quote once 100 newer ones are cached, and confirms the one after it', async () => {
+    // How many Quotes the client keeps.
+    const KEPT_QUOTES = 100
+    const client = await createClient()
+    await cacheQuote(client, { routeId: 'route-oldest', requestId: 'oldest' })
+    await cacheQuote(client, { routeId: 'route-next', requestId: 'next' })
+    for (let index = 0; index < KEPT_QUOTES - 1; index += 1) {
+      await cacheQuote(client, {
+        routeId: `route-${index}`,
+        requestId: `later-${index}`,
+      })
+    }
+
+    const error = await confirmError(client.confirm('oldest', SELECTED_WALLETS))
+
+    expect(error).toMatchObject({
+      type: 'INVALID_INPUT',
+      metadata: { field: 'requestId', reason: 'NOT_FOUND' },
+    })
+    expect(httpClient.confirmRoute).not.toHaveBeenCalled()
+
+    await client.confirm('next', SELECTED_WALLETS)
+
+    expect(httpClient.confirmRoute.mock.lastCall?.[0]).toMatchObject({
+      requestId: 'next',
     })
   })
 
   test('throws NOT_FOUND for a request ID another client cached', async () => {
     const first = await createClient()
     const second = await createClient()
-    const { requestId } = await cacheQuote(first)
+    const {
+      metadata: { requestId },
+    } = await cacheQuote(first)
 
     const error = await confirmError(
       second.confirm(requestId, SELECTED_WALLETS),
@@ -228,30 +233,16 @@ describe('confirm', () => {
     expect(httpClient.confirmRoute).not.toHaveBeenCalled()
   })
 
-  test('still confirms the cached Quote after an untyped caller tries to replace the quotes map through client.cache', async () => {
-    const client = await createClient()
-    const { requestId } = await cacheQuote(client)
-    // What a JavaScript caller can reach, past the ReadonlyCache type.
-    const set: unknown = Reflect.get(client.cache, 'set')
-    if (typeof set === 'function') {
-      Reflect.apply(set, client.cache, ['quotes', new Map()])
-    }
-
-    await client.confirm(requestId, SELECTED_WALLETS)
-
-    expect(httpClient.confirmRoute.mock.lastCall?.[0]).toMatchObject({
-      requestId,
-    })
-  })
-
   test('confirms the same request ID twice, keeping the Quote cached', async () => {
     const client = await createClient()
-    const quote = await cacheQuote(client)
+    const {
+      metadata: { requestId },
+    } = await cacheQuote(client)
 
-    const first = await client.confirm(quote.requestId, {
+    const first = await client.confirm(requestId, {
       ETH: { address: '0xa', walletId: 'metamask' },
     })
-    const second = await client.confirm(quote.requestId, {
+    const second = await client.confirm(requestId, {
       ETH: { address: '0xb', walletId: 'rabby' },
     })
 
@@ -265,9 +256,6 @@ describe('confirm', () => {
     expect(second.data.selectedWallets).toEqual({
       ETH: { address: '0xb', walletId: 'rabby' },
     })
-    expect(
-      client.cache.get('quotes')?.get('route-1')?.get(quote.requestId),
-    ).toEqual(quote)
   })
 
   test('confirms the cached Quote as quotes() returned it after the app mutates the returned one, nested values included', async () => {
@@ -276,11 +264,11 @@ describe('confirm', () => {
       chain('BNB', ['^bnb1']),
     ])
     // A `to` of its own, since the returned Quote shares it with the response.
-    const quote = await cacheQuote(client, { to: { ...USDC } })
+    const entry = await cacheQuote(client, { to: { ...USDC } })
 
-    quote.requestId = 'mutated'
-    quote.slippage = '99'
-    quote.to.blockchain = 'BNB'
+    entry.metadata.requestId = 'mutated'
+    entry.data.slippage = '99'
+    entry.data.to.blockchain = 'BNB'
 
     const confirmed = await client.confirm('request-1', SELECTED_WALLETS, {
       req: { destination: DESTINATION },
@@ -315,7 +303,6 @@ describe('confirm', () => {
       ...sent,
     })
     expect(httpClient.getBlockchains).not.toHaveBeenCalled()
-    expect(client.cache.get('blockchains')).toBeUndefined()
   })
 
   test('sends the request without options', async () => {
@@ -380,14 +367,13 @@ describe('confirm', () => {
   test('fetches the blockchain list once on a cold cache, with no signal, and caches it', async () => {
     const client = await createClient()
 
-    expect(client.cache.get('blockchains')).toBeUndefined()
+    await confirmCached(client)
     await confirmCached(client)
 
     expect(httpClient.getBlockchains.mock.calls).toStrictEqual([
       [{ signal: undefined }],
     ])
-    expect(client.cache.get('blockchains')).toStrictEqual(blockchains)
-    expect(httpClient.confirmRoute).toHaveBeenCalledOnce()
+    expect(httpClient.confirmRoute).toHaveBeenCalledTimes(2)
   })
 
   test("doesn't fetch the blockchain list again once it is cached", async () => {
@@ -423,14 +409,13 @@ describe('confirm', () => {
       type: 'SERVER_ERROR',
       message: 'Server is down',
     })
-    expect(client.cache.get('blockchains')).toBeUndefined()
     expect(httpClient.confirmRoute).not.toHaveBeenCalled()
 
     await confirmCached(client)
+    await confirmCached(client)
 
     expect(httpClient.getBlockchains).toHaveBeenCalledTimes(2)
-    expect(client.cache.get('blockchains')).toStrictEqual(blockchains)
-    expect(httpClient.confirmRoute).toHaveBeenCalledOnce()
+    expect(httpClient.confirmRoute).toHaveBeenCalledTimes(2)
   })
 
   test('throws REQUEST_CANCELED when the signal aborts the blockchain list fetch, caching nothing', async () => {
@@ -446,8 +431,11 @@ describe('confirm', () => {
     )
 
     expect(error).toHaveProperty('type', 'REQUEST_CANCELED')
-    expect(client.cache.get('blockchains')).toBeUndefined()
     expect(httpClient.confirmRoute).not.toHaveBeenCalled()
+
+    await confirmCached(client)
+
+    expect(httpClient.getBlockchains).toHaveBeenCalledTimes(2)
   })
 
   test('checks the request ID before fetching the blockchain list', async () => {
@@ -464,16 +452,6 @@ describe('confirm', () => {
       metadata: { field: 'requestId', reason: 'NOT_FOUND' },
     })
     expect(httpClient.getBlockchains).not.toHaveBeenCalled()
-  })
-
-  test('types the blockchains slot, and has no metadata slot', async () => {
-    const client = await createClient()
-
-    expectTypeOf(client.cache.get('blockchains')).toEqualTypeOf<
-      readonly Sdk.BlockchainMeta[] | undefined
-    >()
-    // @ts-expect-error there is no metadata slot
-    void client.cache.get('metadata')
   })
 
   test("reads the destination blockchain from the cached Quote's `to`", async () => {
@@ -620,9 +598,6 @@ describe('confirm', () => {
     }
     expect(confirmed.data.selectedWallets).not.toBe(selectedWallets)
     expect(confirmed.data.selectedWallets).toEqual(kept)
-    expect(
-      client.cache.get('confirmed')?.get('request-1')?.data.selectedWallets,
-    ).toEqual(kept)
 
     selectedWallets.ETH = { address: '0xchanged', walletId: 'rabby' }
     selectedWallets.BSC.walletId = 'changed'
@@ -652,13 +627,13 @@ describe('confirm', () => {
     const { data } = await client.quotes(ETH, USDC, '1', {
       req: { slippage: '1.5' },
     })
-    const chosen = data.quotes.find((entry) => !entry.error)
+    const chosen = data.find((entry) => !entry.metadata.error)
     if (!chosen) {
       throw new Error('quotes() returned no usable Quote')
     }
 
     const confirmed = await client.confirm(
-      chosen.data.requestId,
+      chosen.metadata.requestId,
       SELECTED_WALLETS,
     )
 
@@ -683,7 +658,9 @@ describe('confirm', () => {
 
   test('takes the request ID and the wallets as arguments, and only req and signal as options', async () => {
     const client = await createClient()
-    const { requestId } = await cacheQuote(client)
+    const {
+      metadata: { requestId },
+    } = await cacheQuote(client)
 
     expectTypeOf(client.confirm).parameters.toEqualTypeOf<
       [
@@ -752,7 +729,7 @@ describe('confirm', () => {
       quotesResponse({ swaps: [swap({ fromAmountMinValue: '2' })] }),
     )
     const { data } = await client.quotes(ETH, USDC, '1')
-    expect(data.quotes[0]?.error).toMatchObject({ type: 'BRIDGE_LIMIT' })
+    expect(data[0]?.metadata.error).toMatchObject({ type: 'BRIDGE_LIMIT' })
 
     await client.confirm('request-1', SELECTED_WALLETS, {
       req: { destination: DESTINATION },
@@ -1248,6 +1225,7 @@ describe('confirm', () => {
           expectTypeOf(error.metadata).toEqualTypeOf<Sdk.InvalidInputMetadata>()
           expectTypeOf(error.metadata.field).toEqualTypeOf<
             | 'requestId'
+            | 'routeId'
             | 'to'
             | 'amount'
             | 'destination'

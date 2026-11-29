@@ -3,8 +3,10 @@ export {
   checkResponse,
   checkWarnings,
   generateResult,
+  getCachedQuote,
   toCachedQuote,
 } from './helpers.js'
+export { MAX_CACHED_QUOTES } from './constants.js'
 export { fetchQuote } from './quote.js'
 export type {
   CachedQuote,
@@ -13,7 +15,7 @@ export type {
   OriginalData,
   QuoteRequest,
   QuoteResult,
-  QuoteShape,
+  Quote,
   Route,
   RouteResponse,
   SelectedWallet,

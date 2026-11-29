@@ -52,14 +52,11 @@ export type QuoteResult = {
 // A best-route response whose whole-response check passed: it has a result.
 export type CheckedResponse = BestRouteResponse & { result: SimulationResult }
 
-/*
- * The one Quote shape the per-quote checks run on, whichever method fetched it.
- * A temporary name, because `Quote` is still the public `quotes()` entry data.
+/**
+ * A priced swap option: the `data` of each `quotes()` entry, cached by its request ID. The output amount is the
+ * last swap's `toAmount`.
  */
-export type QuoteShape = Pick<
-  BestRouteResponse,
-  'requestAmount' | 'from' | 'to'
-> &
+export type Quote = Pick<BestRouteResponse, 'requestAmount' | 'from' | 'to'> &
   Pick<SimulationResult, 'resultType' | 'swaps'> & {
     /** `[]` when the server sends none. */
     validationStatus: BlockchainValidationStatus[]
@@ -68,11 +65,11 @@ export type QuoteShape = Pick<
 
 // A Quote's first-fetched values, which a confirm keeps.
 export type OriginalData = Pick<
-  QuoteShape,
+  Quote,
   'requestAmount' | 'resultType' | 'swaps' | 'validationStatus'
 >
 
 export type CachedQuote = Result<
-  QuoteShape,
+  Quote,
   { traceId: number | null; originalData?: OriginalData }
 >

@@ -3,7 +3,6 @@ import type { Cache } from '../../cache/mod.js'
 import type { CacheSchema } from '../../types.js'
 import type { SdkWarning } from '../../warnings/mod.js'
 import type { CachedQuote, SelectedWallets } from '../quote/mod.js'
-import type { Quote } from '../quotes/mod.js'
 import type { ConfirmRouteRequest, ConfirmRouteResponse } from 'rango-sdk'
 
 import { withNewest } from '../../cache/mod.js'
@@ -16,31 +15,14 @@ import {
 
 import { MAX_CACHED_CONFIRMED } from './constants.js'
 
-export function getCachedQuote(
-  cache: Cache<CacheSchema>,
-  requestId: string,
-): Quote {
-  for (const quotes of cache.get('quotes')?.values() ?? []) {
-    const quote = quotes.get(requestId)
-    if (quote !== undefined) {
-      return quote
-    }
-  }
-  throw new SdkError(
-    'INVALID_INPUT',
-    "`requestId` isn't in the client's cache: pass the request ID of a Quote that one of this client's last 10 successful `quotes()` returned.",
-    { metadata: { field: 'requestId', reason: 'NOT_FOUND' } },
-  )
-}
-
 // The `destination` key is left out when the caller left it out.
 export function buildConfirmRouteRequest(
-  quote: Quote,
+  requestId: string,
   selectedWallets: SelectedWallets,
   destination: string | undefined,
 ): ConfirmRouteRequest {
   return {
-    requestId: quote.requestId,
+    requestId,
     selectedWallets: buildSelectedWalletAddresses(selectedWallets),
     ...(destination === undefined ? {} : { destination }),
   }
@@ -75,10 +57,11 @@ export function checkResponse(response: ConfirmRouteResponse): CheckedResponse {
  * its first-fetched fields are the original data.
  */
 export function toCachedQuote(
-  quote: Quote,
+  cached: CachedQuote,
   checked: CheckedResponse,
 ): CachedQuote {
   const { response, route } = checked
+  const quote = cached.data
   return {
     data: {
       requestAmount: route.requestAmount,
@@ -91,11 +74,11 @@ export function toCachedQuote(
     },
     metadata: {
       traceId: response.traceId,
-      originalData: {
+      originalData: cached.metadata.originalData ?? {
         requestAmount: quote.requestAmount,
         resultType: quote.resultType,
         swaps: quote.swaps,
-        validationStatus: [],
+        validationStatus: quote.validationStatus,
       },
     },
   }
