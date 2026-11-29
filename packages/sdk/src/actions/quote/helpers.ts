@@ -3,7 +3,6 @@ import type {
   CheckedResponse,
   Quote,
   QuoteResult,
-  Route,
 } from './types.js'
 import type { PricedRoute } from './warnings.js'
 import type { Cache } from '../../cache/mod.js'
@@ -11,9 +10,11 @@ import type { CacheSchema } from '../../types.js'
 import type { SdkWarning } from '../../warnings/mod.js'
 import type { BestRouteResponse } from 'rango-sdk'
 
+import { withNewest } from '../../cache/mod.js'
 import { NO_RESULT_MESSAGE, SdkError } from '../../errors/mod.js'
 
-import { toRoute, validateSwaps } from './utils.js'
+import { MAX_CACHED_QUOTES } from './constants.js'
+import { validateSwaps } from './utils.js'
 import {
   getBalanceWarnings,
   getOutputChangeWarnings,
@@ -52,7 +53,10 @@ export function checkResponse<
   }
 }
 
-// A checked best-route response as the shape the per-quote checks run on.
+/*
+ * A checked best-route response as the shape the per-quote checks run on. `validationStatus` is `[]`: `quote()` sends
+ * no wallets, so only a confirm checks balances.
+ */
 export function toCachedQuote(
   response: CheckedResponse,
   slippage: string | undefined,
@@ -64,7 +68,7 @@ export function toCachedQuote(
       to: response.to,
       resultType: response.result.resultType,
       swaps: response.result.swaps,
-      validationStatus: response.validationStatus ?? [],
+      validationStatus: [],
       ...(slippage === undefined ? {} : { slippage }),
     },
     metadata: { traceId: response.traceId },
@@ -108,15 +112,34 @@ function toPricedRoute(
   }
 }
 
+// A cached Quote whose per-quote Errors passed, as a result with its Warnings.
 export function generateResult(
-  response: CheckedResponse,
-  warnings: SdkWarning[],
-  selectedWallets: Route['selectedWallets'],
-  slippage: string | undefined,
+  requestId: string,
+  entry: CachedQuote,
 ): QuoteResult {
   return {
-    data: toRoute(response, selectedWallets, slippage),
-    warnings,
-    _response: response,
+    data: entry.data,
+    metadata: {
+      requestId,
+      traceId: entry.metadata.traceId,
+      warnings: checkWarnings(entry),
+    },
   }
+}
+
+// Writes a clone of the Quote to `quotes`, under its request ID.
+export function cacheQuote(
+  cache: Cache<CacheSchema>,
+  requestId: string,
+  entry: CachedQuote,
+): void {
+  cache.set(
+    'quotes',
+    withNewest(
+      cache.get('quotes'),
+      requestId,
+      structuredClone(entry),
+      MAX_CACHED_QUOTES,
+    ),
+  )
 }

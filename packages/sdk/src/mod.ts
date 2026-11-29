@@ -20,7 +20,6 @@ export type {
   Namespace,
   Quote,
   QuoteEntry,
-  QuoteRequest,
   QuoteResult,
   QuotesOptions,
   QuotesReq,
@@ -52,7 +51,7 @@ export type {
   SdkErrorOptions,
   SdkErrorType,
 } from './errors/mod.js'
-export type { RequestOptions, Result } from './types.js'
+export type { Result } from './types.js'
 export type {
   ExcessiveOutputAmountChangeWarningMetadata,
   HighFeeWarningMetadata,

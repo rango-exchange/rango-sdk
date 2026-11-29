@@ -95,7 +95,7 @@ export type LongDurationWarningMetadata = {
  * A wallet doesn't hold enough of an asset: one warning per asset that is short.
  *
  * It comes from the server's balance check (every `ok: false` entry of `validationStatus`, in the server's order),
- * so only `confirm()` and a `quote()` without `checkPrerequisites: false` return it.
+ * so only `confirm()` returns it.
  */
 export type InsufficientBalanceWarningMetadata = {
   blockchain: string

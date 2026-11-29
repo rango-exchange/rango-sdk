@@ -10,7 +10,7 @@ import { NO_RESULT_MESSAGE, SdkError } from '../../errors/mod.js'
 import {
   buildSelectedWalletAddresses,
   checkResponse as checkRouteResponse,
-  generateResult as generateRouteResult,
+  toRoute,
 } from '../quote/mod.js'
 
 import { MAX_CACHED_CONFIRMED } from './constants.js'
@@ -91,7 +91,8 @@ export function generateResult(
   slippage: string | undefined,
 ): ConfirmResult {
   return {
-    ...generateRouteResult(checked.route, warnings, selectedWallets, slippage),
+    data: toRoute(checked.route, selectedWallets, slippage),
+    warnings,
     _response: checked.response,
   }
 }

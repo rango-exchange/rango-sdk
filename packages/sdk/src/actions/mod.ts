@@ -42,11 +42,10 @@ export type {
 } from './execute/mod.js'
 export { getAllExecutions, getExecution } from './history/mod.js'
 export { pauseExecutions } from './pause/mod.js'
-export { fetchQuote } from './quote/mod.js'
+export { fetchQuote, readQuote } from './quote/mod.js'
 export type {
   CachedQuote,
   Quote,
-  QuoteRequest,
   QuoteResult,
   Route,
   RouteResponse,

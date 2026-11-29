@@ -37,9 +37,9 @@ import { client } from './rango.js'
 
 ## Methods
 
-`quote()` and `confirm()` resolve to `{ data, warnings, _response }`; `quotes()` to `{ data, metadata }`, with warnings on each entry. Build on `data`; `warnings` are the [warnings](#warnings) that apply; `_response` is the legacy API's raw response, an escape hatch (to log `traceId`, say). Results are plain JSON.
+`quote()` and `quotes()` resolve to `{ data, metadata }`: `quote()`'s `metadata` holds its warnings, and `quotes()` has warnings on each entry. `confirm()` resolves to `{ data, warnings, _response }`. Build on `data`; `warnings` are the [warnings](#warnings) that apply; `_response` is the legacy API's raw response, an escape hatch (to log `traceId`, say). Results are plain JSON.
 
-`quotes()` and `confirm()` take their required inputs, then an optional `{ req, signal }`; `quote()` takes one request, then an optional `{ signal }`.
+`quote()`, `quotes()` and `confirm()` take their required inputs, then an optional `{ req, signal }`.
 
 ### `quotes()`
 
@@ -73,7 +73,7 @@ Entries whose **Quote** the cache has dropped are left out.
 - Throws (from `quotes(routeId)`, synchronously): `INVALID_INPUT` (`routeId`: `NOT_FOUND`) when the route ID isn't cached, or none of its **Quotes** are.
 
 - Throws: `INVALID_INPUT`, `REQUEST_CANCELED`, `NO_RESULT`, `BAD_REQUEST`, `UNAUTHORIZED`, `FORBIDDEN`, `NOT_FOUND`, `TOO_MANY_REQUESTS`, `SERVER_ERROR`, `REQUEST_FAILED`.
-- Warnings per entry: those of `quote()` except `INSUFFICIENT_BALANCE`.
+- Warnings per entry: those of `quote()`.
 
 ### `confirm()`
 
@@ -93,41 +93,43 @@ const { data: route, warnings } = await client.confirm(
 
 `selectedWallets` (`SelectedWallets`) holds each blockchain's address and the ID of the wallet that holds it. Rango gets only the addresses; the **Route** keeps each Wallet ID.
 
-`req` (`ConfirmReq`) takes an optional `destination`, checked as in `quote()`. `data` is a `Route`, the same type `quote()` returns, with your `selectedWallets` and the **Quote**'s `slippage` merged in.
+`req` (`ConfirmReq`) takes an optional `destination`, checked against `to`'s blockchain in the [blockchain list](#the-cache), fetched with the call's `signal` if not yet cached; a failed fetch caches nothing. `data` is a `Route`: the **Quote** with your `selectedWallets` and its `slippage` merged in.
 
 The client keeps a copy of the result for [`execute()`](#execute) in the [cache](#the-cache), for the last 10 confirms; confirming the same **Quote** again replaces it.
 
 - Throws: `INVALID_INPUT` (`requestId`: `NOT_FOUND`, when the **Quote** isn't among the last 100 the client cached), then those of `quote()`.
-- Warnings: those of `quote()`, plus `EXCESSIVE_OUTPUT_AMOUNT_CHANGE`.
+- Warnings: those of `quote()`, plus `INSUFFICIENT_BALANCE` and `EXCESSIVE_OUTPUT_AMOUNT_CHANGE`.
 
 ### `quote()`
 
-The best **Route** in one step, when you have the user's wallets.
+The best **Quote** for a swap, without a wallet. It takes the same arguments as `quotes()`.
 
 ```ts
-const { data: route, warnings } = await client.quote({
-  from,
-  to,
-  amount,
-  selectedWallets,
+const { data: quote, metadata } = await client.quote(from, to, '1', {
+  req: { slippage: '1' },
 })
 ```
 
-`selectedWallets` is as in `confirm()`. `data` is a `Route`, as from `confirm()`, with the request's `selectedWallets` and `slippage` merged in. A set `destination` is checked against `to`'s blockchain in the [blockchain list](#the-cache), fetched with the call's `signal` if not yet cached; a failed fetch caches nothing.
+`data` is the **Quote**, as in a `quotes()` entry. `metadata` holds its `requestId`, the server's `traceId` (or `null`) and its `warnings`. No wallet is sent, so balances aren't checked: `confirm()` the **Quote** for a **Route** to execute.
 
-With `checkPrerequisites: false` the server skips the balance check: no `INSUFFICIENT_BALANCE`, and `createTransaction` may refuse the request ID.
+A successful call caches the **Quote** by its request ID, for `confirm()`; see [the cache](#the-cache). Pass a cached request ID alone to read the result again, synchronously and without a request:
 
+```ts
+const again = client.quote(metadata.requestId) // the same QuoteResult
+```
+
+- Throws (from `quote(requestId)`, synchronously): `INVALID_INPUT` (`requestId`: `NOT_FOUND`) when the request ID isn't cached; or `NO_RESULT`, `BRIDGE_LIMIT` or `UNKNOWN_SLIPPAGE` when the cached **Quote** fails its checks.
 - Throws: `INVALID_INPUT`, `REQUEST_CANCELED`, `NO_RESULT`, `BAD_REQUEST`, `UNAUTHORIZED`, `FORBIDDEN`, `NOT_FOUND`, `TOO_MANY_REQUESTS`, `SERVER_ERROR`, `REQUEST_FAILED`, `BRIDGE_LIMIT`, `UNKNOWN_SLIPPAGE`.
-- Warnings: `HIGH_VALUE_LOSS`, `UNKNOWN_PRICE`, `INSUFFICIENT_SLIPPAGE`, `HIGH_SLIPPAGE`, `HIGH_FEE`, `LONG_DURATION`, `INSUFFICIENT_BALANCE`.
+- Warnings: `HIGH_VALUE_LOSS`, `UNKNOWN_PRICE`, `INSUFFICIENT_SLIPPAGE`, `HIGH_SLIPPAGE`, `HIGH_FEE`, `LONG_DURATION`.
 
 ### The cache
 
 Each client keeps its own private, in-memory cache, which the SDK fills and reads; nothing outside the client can read or change it.
 
-- **Quotes**: the last 100 **Quotes** of successful `quotes()` calls, by request ID, for `confirm()`. The oldest is dropped first.
+- **Quotes**: the last 100 **Quotes** of successful `quote()` and `quotes()` calls, by request ID, for `confirm()` and `quote(requestId)`. The oldest is dropped first.
 - **Route IDs**: the last 10 route IDs of successful `quotes()` calls, for `quotes(routeId)`. A repeated route ID replaces its entry and becomes the newest.
 - **Confirmed Routes**: the results of successful `confirm()` calls, by request ID: the **Routes** `execute()` can start. The client keeps the last 10 and drops the oldest; confirming a request ID again replaces its entry and makes it the newest. `execute()` drops an entry once it has stored the **Execution**.
-- **Blockchain list**: the list `quote()` and `confirm()` check a `destination` against. It is fetched on first need, kept for the client's lifetime and never refetched; a failed fetch caches nothing.
+- **Blockchain list**: the list `confirm()` checks a `destination` against. It is fetched on first need, kept for the client's lifetime and never refetched; a failed fetch caches nothing.
 
 Everything is copied in and out, so changing a result never changes what the client keeps.
 
@@ -293,7 +295,7 @@ Events may fire again when a task runs again after a reload, so make your handle
 
 Each execution method throws only `SdkError`, apart from an error your `emitter` throws:
 
-- `INVALID_INPUT`: `execution` `MISSING` from every execution method on a client built with no `execution` config. From `execute()`: `requestId` `NOT_FOUND` (no confirmed **Route** and no stored **Execution**, such as a **Route** from `quote()`), or `options` `MISSING`.
+- `INVALID_INPUT`: `execution` `MISSING` from every execution method on a client built with no `execution` config. From `execute()`: `requestId` `NOT_FOUND` (no confirmed **Route** and no stored **Execution**, such as a **Quote** from `quote()` that was never confirmed), or `options` `MISSING`.
 - `CLIENT_PAUSED`, from `execute()` of a new **Route** or from `cancel()`, in a paused client: nothing is stored and a **Route** stays confirmed, so call `resume()`, then call the method again.
 - `REQUEST_FAILED`: the execution engine can't be loaded, `execute()` can't store the **Execution**, `pause()` can't pause, or `delete()` can't remove it, with core's error as `cause`.
 
@@ -320,7 +322,7 @@ Every method failure rejects with an `SdkError`. Switch on `type` to narrow `met
 
 ```ts
 try {
-  await client.quote(request)
+  await client.quote(from, to, amount)
 } catch (error) {
   if (error instanceof SdkError && error.type === 'BRIDGE_LIMIT')
     console.log(error.metadata.swap.fromAmountMaxValue)
@@ -349,16 +351,16 @@ The metadata types are exported, and their fields are documented in your editor.
 
 A warning means the result is usable but risky. Every warning that applies is returned, never thrown, as `{ type, message, metadata }` (`SdkWarning`): switch on `type` to read `metadata`. `message` is an English sentence for developers, like `Error.message`; a UI words and translates a warning from `type` and `metadata`. The price, slippage, fee and duration warnings are the same whichever of `quote()`, `quotes()` or `confirm()` fetched the **Quote**, and they value the output as the last swap's `toAmount`.
 
-| Type                             | Raised when                                                     | `metadata`                                                                   | Returned by                                               |
-| -------------------------------- | --------------------------------------------------------------- | ---------------------------------------------------------------------------- | --------------------------------------------------------- |
-| `HIGH_VALUE_LOSS`                | The price impact matches a high value loss threshold.           | `inputUsdValue`, `outputUsdValue`, `priceImpact`, `totalFee`, `warningLevel` | all                                                       |
-| `UNKNOWN_PRICE`                  | The input's or output's USD value is unknown.                   | none                                                                         | all                                                       |
-| `INSUFFICIENT_SLIPPAGE`          | The slippage is below what a swap recommends.                   | `recommendedSlippages`, `minRequiredSlippage`                                | all                                                       |
-| `HIGH_SLIPPAGE`                  | The slippage is above the high slippage and the minimum needed. | `slippage`                                                                   | all                                                       |
-| `HIGH_FEE`                       | The total fee is at or above the high fee.                      | `totalFee`                                                                   | all                                                       |
-| `LONG_DURATION`                  | The estimated time is at or above the long duration.            | `estimatedTimeInSeconds`                                                     | all                                                       |
-| `INSUFFICIENT_BALANCE`           | A wallet lacks an asset (one warning per asset).                | `blockchain`, `address`, `asset`, `required`, `current`, `reason`            | `confirm()`, `quote()` unless `checkPrerequisites: false` |
-| `EXCESSIVE_OUTPUT_AMOUNT_CHANGE` | The confirmed output is worth much less than the **Quote**'s.   | `usdValueChange`, `percentageChange`                                         | `confirm()`                                               |
+| Type                             | Raised when                                                     | `metadata`                                                                   | Returned by |
+| -------------------------------- | --------------------------------------------------------------- | ---------------------------------------------------------------------------- | ----------- |
+| `HIGH_VALUE_LOSS`                | The price impact matches a high value loss threshold.           | `inputUsdValue`, `outputUsdValue`, `priceImpact`, `totalFee`, `warningLevel` | all         |
+| `UNKNOWN_PRICE`                  | The input's or output's USD value is unknown.                   | none                                                                         | all         |
+| `INSUFFICIENT_SLIPPAGE`          | The slippage is below what a swap recommends.                   | `recommendedSlippages`, `minRequiredSlippage`                                | all         |
+| `HIGH_SLIPPAGE`                  | The slippage is above the high slippage and the minimum needed. | `slippage`                                                                   | all         |
+| `HIGH_FEE`                       | The total fee is at or above the high fee.                      | `totalFee`                                                                   | all         |
+| `LONG_DURATION`                  | The estimated time is at or above the long duration.            | `estimatedTimeInSeconds`                                                     | all         |
+| `INSUFFICIENT_BALANCE`           | A wallet lacks an asset (one warning per asset).                | `blockchain`, `address`, `asset`, `required`, `current`, `reason`            | `confirm()` |
+| `EXCESSIVE_OUTPUT_AMOUNT_CHANGE` | The confirmed output is worth much less than the **Quote**'s.   | `usdValueChange`, `percentageChange`                                         | `confirm()` |
 
 The [thresholds](#thresholds) are fixed; how each figure is computed is in the JSDoc of `SdkWarningMetadata` and the `…WarningMetadata` types, in your editor.
 

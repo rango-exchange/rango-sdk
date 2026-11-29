@@ -2,8 +2,8 @@
 
 - `rango.ts` creates the client with `new RangoClient({ apiKey })` and exports it.
 - `quotes.ts` fetches **Quotes** for a swap, with the affiliate fields in `req`, and prints them.
-- `confirm.ts` confirms the first **Quote** without an `error` into a **Route**, by its entry's `metadata.requestId`.
-- `quote.ts` fetches the single best **Route** for the wallets in `selectedWallets`.
+- `confirm.ts` confirms the first **Quote** without an `error` into a **Route** for the wallets in `selectedWallets`, by its entry's `metadata.requestId`.
+- `quote.ts` fetches the single best **Quote** for the same swap and reads it again by its request ID.
 - `warnings.ts` describes each warning by its `type`.
 - `invalid-input.ts` points at the `field` of an `INVALID_INPUT`.
 
@@ -18,7 +18,7 @@ Each module handles `SdkError` by `type`. For what the client caches, see [the c
 
 ### How to run the code?
 
-Set your API key in `rango.ts`, your affiliate in `quotes.ts` (or remove it) and your wallet addresses in `quote.ts`, then run following commands in the root:
+Set your API key in `rango.ts`, your affiliate in `quotes.ts` (or remove it) and your wallet addresses in `confirm.ts`, then run following commands in the root:
 
 ```sh
 yarn

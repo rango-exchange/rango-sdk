@@ -1,7 +1,6 @@
 import type { Result } from '../../types.js'
 import type { SdkWarning } from '../../warnings/mod.js'
 import type {
-  BestRouteRequest,
   BestRouteResponse,
   BlockchainValidationStatus,
   SimulationResult,
@@ -13,21 +12,6 @@ export type SelectedWallet = { address: string; walletId: string }
 /** The selected wallet of each blockchain, keyed by blockchain. */
 export type SelectedWallets = { [blockchain: string]: SelectedWallet }
 
-export type QuoteRequest = Omit<
-  BestRouteRequest,
-  'checkPrerequisites' | 'selectedWallets'
-> & {
-  /**
-   * It should be false when client just likes to preview the route to user,
-   * and true when user accepted to swap. If true, server will be slower to respond, but will check some pre-requisites including balance
-   * of token X and required fees in user's wallets.
-   *
-   * @defaultValue true
-   */
-  checkPrerequisites?: boolean
-  selectedWallets: SelectedWallets
-}
-
 export type ErrorFields = 'error' | 'errorCode' | 'traceId'
 
 export type RouteResponse = Omit<
@@ -37,24 +21,24 @@ export type RouteResponse = Omit<
   result: SimulationResult
 }
 
-// What `quote()` and `confirm()` resolve to, and what `execute()` takes.
+// What `confirm()` resolves to, and what `execute()` takes.
 export type Route = RouteResponse & {
   selectedWallets: SelectedWallets
   slippage?: string
 }
 
-export type QuoteResult = {
-  data: Route
-  warnings: SdkWarning[]
-  _response: BestRouteResponse
-}
+/** What `quote()` returns: the Quote, and its request ID, trace ID and Warnings. */
+export type QuoteResult = Result<
+  Quote,
+  { requestId: string; traceId: number | null; warnings: SdkWarning[] }
+>
 
 // A best-route response whose whole-response check passed: it has a result.
 export type CheckedResponse = BestRouteResponse & { result: SimulationResult }
 
 /**
- * A priced swap option: the `data` of each `quotes()` entry, cached by its request ID. The output amount is the
- * last swap's `toAmount`.
+ * A priced swap option: the `data` of a `quote()` result and of each `quotes()` entry, cached by its request ID.
+ * The output amount is the last swap's `toAmount`.
  */
 export type Quote = Pick<BestRouteResponse, 'requestAmount' | 'from' | 'to'> &
   Pick<SimulationResult, 'resultType' | 'swaps'> & {

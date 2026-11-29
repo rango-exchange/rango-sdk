@@ -6,7 +6,8 @@ import { beforeEach, describe, expect, expectTypeOf, test, vi } from 'vitest'
 import {
   BAD_REQUEST,
   blockchains,
-  chain,
+  cacheQuote,
+  confirmResponse,
   createClient,
   DESTINATION,
   ETH,
@@ -14,28 +15,16 @@ import {
   httpError,
   loadSdk,
   expectSdkError as quoteError,
+  quotesResponse,
   resetHttpClient,
+  SELECTED_WALLETS,
   SERVER_ERROR,
   swap,
   USDC,
   validationStatus,
 } from '../../../tests/support.js'
 
-const request: Sdk.QuoteRequest = {
-  from: ETH,
-  to: USDC,
-  amount: '1',
-  selectedWallets: {
-    ETH: { address: '0xfrom', walletId: 'metamask' },
-    BSC: { address: '0xto', walletId: 'trust' },
-  },
-  destination: DESTINATION,
-  slippage: '1.5',
-  swappers: ['Across'],
-}
-// What `getBestRoute` gets for `request`: the addresses, with no Wallet IDs.
-const SENT_SELECTED_WALLETS = { ETH: '0xfrom', BSC: '0xto' }
-const sentRequest = { ...request, selectedWallets: SENT_SELECTED_WALLETS }
+const req = { slippage: '1.5', swappers: ['Across'] } satisfies Sdk.QuotesReq
 
 function response(overrides: Partial<LegacySdk.BestRouteResponse> = {}) {
   return {
@@ -59,6 +48,46 @@ function response(overrides: Partial<LegacySdk.BestRouteResponse> = {}) {
   } satisfies LegacySdk.BestRouteResponse
 }
 
+// A wallet short on its fee, as a server's balance check reports it.
+const shortOnFee = {
+  asset: ETH,
+  requiredAmount: { amount: '2000000000000000000', decimals: 18 },
+  currentAmount: { amount: '1000000000000000000', decimals: 18 },
+  ok: false,
+  reason: 'FEE_AND_INPUT_ASSET' as const,
+}
+const failedBalance: LegacySdk.BlockchainValidationStatus[] = [
+  {
+    blockchain: 'ETH',
+    wallets: [
+      {
+        address: '0xfrom',
+        addressIsValid: true,
+        requiredAssets: [shortOnFee],
+        validResult: true,
+      },
+    ],
+  },
+]
+
+// Runs a cached read that should throw, checks it throws an SdkError synchronously, and returns it.
+async function expectThrownSync(read: () => unknown) {
+  const { SdkError } = await loadSdk()
+  let caught: unknown
+  try {
+    read()
+  } catch (error) {
+    caught = error
+  }
+  expect(caught).toBeInstanceOf(SdkError)
+  return caught
+}
+
+const NOT_FOUND = {
+  type: 'INVALID_INPUT',
+  metadata: { field: 'requestId', reason: 'NOT_FOUND' },
+}
+
 describe('quote', () => {
   beforeEach(() => {
     vi.resetModules()
@@ -66,109 +95,83 @@ describe('quote', () => {
     httpClient.getBestRoute.mockResolvedValue(response())
   })
 
-  test('sends the request with the affiliate fields as given and the signal', async () => {
+  test('sends the req fields with from, to, amount and no selected wallets, no checkPrerequisites, and the signal', async () => {
     const client = await createClient()
     const controller = new AbortController()
-    const withAffiliate: Sdk.QuoteRequest = {
-      ...request,
+    const withAffiliate = {
+      ...req,
       affiliateRef: 'REF',
       affiliatePercent: 0.2,
       affiliateWallets: { ETH: '0xaff' },
     }
 
-    await client.quote(withAffiliate, { signal: controller.signal })
+    await client.quote(ETH, USDC, '1', {
+      req: withAffiliate,
+      signal: controller.signal,
+    })
 
-    expect(httpClient.getBestRoute.mock.lastCall).toEqual([
+    expect(httpClient.getBestRoute.mock.lastCall).toStrictEqual([
       {
         ...withAffiliate,
-        selectedWallets: SENT_SELECTED_WALLETS,
-        checkPrerequisites: true,
+        from: ETH,
+        to: USDC,
+        amount: '1',
+        selectedWallets: {},
       },
       { signal: controller.signal },
     ])
   })
 
-  test('sends no affiliate fields when the request has none', async () => {
+  test('sends only from, to, amount and no selected wallets when there are no options', async () => {
     const client = await createClient()
 
-    await client.quote(request)
+    await client.quote(ETH, USDC, '1')
 
-    expect(httpClient.getBestRoute.mock.lastCall?.[0]).toEqual({
-      ...sentRequest,
-      checkPrerequisites: true,
-    })
+    expect(httpClient.getBestRoute.mock.lastCall).toStrictEqual([
+      { from: ETH, to: USDC, amount: '1', selectedWallets: {} },
+      { signal: undefined },
+    ])
   })
 
   test('sends each request with its own affiliate', async () => {
     const client = await createClient()
 
-    await client.quote({
-      ...request,
-      affiliateRef: 'OLD',
-      affiliatePercent: 0.1,
+    await client.quote(ETH, USDC, '1', {
+      req: { ...req, affiliateRef: 'OLD', affiliatePercent: 0.1 },
     })
-    await client.quote({ ...request, affiliateRef: 'NEW' })
+    await client.quote(ETH, USDC, '1', {
+      req: { ...req, affiliateRef: 'NEW' },
+    })
 
-    expect(httpClient.getBestRoute.mock.lastCall?.[0]).toEqual({
-      ...sentRequest,
+    expect(httpClient.getBestRoute.mock.lastCall?.[0]).toStrictEqual({
+      ...req,
       affiliateRef: 'NEW',
-      checkPrerequisites: true,
+      from: ETH,
+      to: USDC,
+      amount: '1',
+      selectedWallets: {},
     })
   })
 
-  test.each([true, false])(
-    'sends checkPrerequisites: %s as given',
-    async (checkPrerequisites) => {
-      const client = await createClient()
+  test('sends a custom destination as it is, without checking it or fetching the blockchain list', async () => {
+    const client = await createClient()
+    // Untyped callers can send one: `QuotesReq` has no destination.
+    const withDestination = { slippage: '1', destination: '0x123' }
 
-      await client.quote({ ...request, checkPrerequisites })
+    await client.quote(ETH, USDC, '1', { req: withDestination })
 
-      expect(httpClient.getBestRoute.mock.lastCall?.[0]).toEqual({
-        ...sentRequest,
-        checkPrerequisites,
-      })
-    },
-  )
-
-  test.each<[string, Sdk.QuoteRequest]>([
-    ['leaves it out', request],
-    ['sets it to undefined', { ...request, checkPrerequisites: undefined }],
-  ])(
-    'sends checkPrerequisites: true when the request %s',
-    async (_, quoteRequest) => {
-      const client = await createClient()
-
-      await client.quote(quoteRequest)
-
-      expect(httpClient.getBestRoute.mock.lastCall?.[0]).toEqual({
-        ...sentRequest,
-        checkPrerequisites: true,
-      })
-    },
-  )
-
-  test('takes the best-route request as it is, with a Wallet ID in each selected wallet', () => {
-    expectTypeOf<
-      Omit<Sdk.QuoteRequest, 'checkPrerequisites' | 'selectedWallets'>
-    >().toEqualTypeOf<
-      Omit<LegacySdk.BestRouteRequest, 'checkPrerequisites' | 'selectedWallets'>
-    >()
-    expectTypeOf<
-      Sdk.QuoteRequest['selectedWallets']
-    >().toEqualTypeOf<Sdk.SelectedWallets>()
-    expectTypeOf<Sdk.SelectedWallets[string]>().toEqualTypeOf<{
-      address: string
-      walletId: string
-    }>()
-    expectTypeOf<Sdk.SelectedWallet>().toEqualTypeOf<
-      Sdk.SelectedWallets[string]
-    >()
-    expectTypeOf<Sdk.QuoteRequest['checkPrerequisites']>().toEqualTypeOf<
-      LegacySdk.BestRouteRequest['checkPrerequisites']
-    >()
+    expect(httpClient.getBestRoute.mock.lastCall?.[0]).toStrictEqual({
+      slippage: '1',
+      destination: '0x123',
+      from: ETH,
+      to: USDC,
+      amount: '1',
+      selectedWallets: {},
+    })
+    expect(httpClient.getBlockchains).not.toHaveBeenCalled()
   })
 
-  test('resolves to data (the response without its error fields and diagnosis messages, with selectedWallets and slippage merged in), no warnings and _response as received', async () => {
+  test('resolves to the Quote in data, and its request ID, the /routing/best trace ID and warnings in metadata', async () => {
     const client = await createClient()
     const success = response({
       diagnosisMessages: ['Some swappers are down'],
@@ -176,85 +179,54 @@ describe('quote', () => {
     })
     httpClient.getBestRoute.mockResolvedValue(success)
 
-    const quoted = await client.quote(request)
+    const quoted = await client.quote(ETH, USDC, '1', { req })
 
-    expect(quoted).toEqual({
+    expect(quoted).toStrictEqual({
       data: {
-        requestId: 'request-1',
         requestAmount: '1',
         from: ETH,
         to: USDC,
-        result: success.result,
-        validationStatus,
-        missingBlockchains: [],
-        walletNotSupportingFromBlockchain: false,
-        selectedWallets: request.selectedWallets,
+        resultType: LegacySdk.RoutingResultType.OK,
+        swaps: [swap()],
+        validationStatus: [],
         slippage: '1.5',
       },
-      warnings: [],
-      _response: success,
+      metadata: { requestId: 'request-1', traceId: 12, warnings: [] },
     })
-    expect(quoted._response).toBe(success)
-    expect(quoted).not.toHaveProperty('error')
-    expect(quoted.data.selectedWallets).not.toBe(request.selectedWallets)
-    expect(quoted.data.selectedWallets.ETH).not.toBe(
-      request.selectedWallets.ETH,
-    )
-    expectTypeOf(quoted.data).toEqualTypeOf<Sdk.Route>()
+    expect(quoted).not.toHaveProperty('_response')
+    expectTypeOf(quoted.data).toEqualTypeOf<Sdk.Quote>()
   })
 
-  test('leaves the slippage key out when the request has none', async () => {
+  test('types the result as a Result of the Quote with its request ID, trace ID and warnings, and takes the quotes() options', async () => {
     const client = await createClient()
-    const { slippage: _slippage, ...withoutSlippage } = request
 
-    const { data: route } = await client.quote(withoutSlippage)
-
-    expect(route).not.toHaveProperty('slippage')
-  })
-
-  test('types the quote and confirm data as the same Route', () => {
-    expectTypeOf<Sdk.QuoteResult['data']>().toEqualTypeOf<
-      Sdk.ConfirmResult['data']
+    expectTypeOf<Sdk.QuoteResult>().toEqualTypeOf<
+      Sdk.Result<
+        Sdk.Quote,
+        {
+          requestId: string
+          traceId: number | null
+          warnings: Sdk.SdkWarning[]
+        }
+      >
     >()
+    expectTypeOf<Sdk.QuoteResult>().not.toHaveProperty('_response')
+    const optionsIndex = 3
+    expectTypeOf(client.quote)
+      .parameter(optionsIndex)
+      .toEqualTypeOf<Sdk.QuotesOptions | undefined>()
   })
 
-  test('types the result with no error field and the legacy response as _response', () => {
-    expectTypeOf<Sdk.QuoteResult>().not.toHaveProperty('error')
-    expectTypeOf<
-      Sdk.QuoteResult['_response']
-    >().toEqualTypeOf<LegacySdk.BestRouteResponse>()
-    expectTypeOf<Sdk.QuoteResult>().not.toExtend<Sdk.ConfirmResult>()
-  })
-
-  test('fills in only selectedWallets and slippage from the request when the response leaves fields out', async () => {
+  test('leaves the slippage key out when the req has none', async () => {
     const client = await createClient()
-    const {
-      from: _from,
-      to: _to,
-      requestAmount: _amount,
-      ...partial
-    } = response()
-    httpClient.getBestRoute.mockResolvedValue(partial)
 
-    const { data: route } = await client.quote(request)
+    const { data } = await client.quote(ETH, USDC, '1')
 
-    expect(route).not.toHaveProperty('from')
-    expect(route).not.toHaveProperty('to')
-    expect(route).not.toHaveProperty('requestAmount')
-    expect(route).toHaveProperty('selectedWallets', request.selectedWallets)
-    expect(route).toHaveProperty('slippage', request.slippage)
-    expect(route).not.toHaveProperty('destination')
+    expect(data).not.toHaveProperty('slippage')
   })
 
-  test('resolves with every warning that applies, including INSUFFICIENT_BALANCE', async () => {
+  test('never returns INSUFFICIENT_BALANCE, even when the response reports a failed balance check', async () => {
     const client = await createClient()
-    const shortOnFee = {
-      asset: ETH,
-      requiredAmount: { amount: '2000000000000000000', decimals: 18 },
-      currentAmount: { amount: '1000000000000000000', decimals: 18 },
-      ok: false,
-      reason: 'FEE_AND_INPUT_ASSET' as const,
-    }
     httpClient.getBestRoute.mockResolvedValue(
       response({
         result: {
@@ -262,23 +234,13 @@ describe('quote', () => {
           resultType: LegacySdk.RoutingResultType.OK,
           swaps: [swap({ toAmount: '2400' })],
         },
-        validationStatus: [
-          {
-            blockchain: 'ETH',
-            wallets: [
-              {
-                address: '0xfrom',
-                addressIsValid: true,
-                requiredAssets: [shortOnFee],
-                validResult: true,
-              },
-            ],
-          },
-        ],
+        validationStatus: failedBalance,
       }),
     )
 
-    const { warnings } = await client.quote({ ...request, slippage: '6' })
+    const {
+      metadata: { warnings },
+    } = await client.quote(ETH, USDC, '1', { req: { slippage: '6' } })
 
     expect(warnings).toEqual([
       {
@@ -297,18 +259,6 @@ describe('quote', () => {
         message: 'The slippage is above the high-slippage threshold.',
         metadata: { slippage: '6' },
       },
-      {
-        type: 'INSUFFICIENT_BALANCE',
-        message: "A wallet doesn't hold enough of an asset.",
-        metadata: {
-          blockchain: 'ETH',
-          address: '0xfrom',
-          asset: ETH,
-          required: shortOnFee.requiredAmount,
-          current: shortOnFee.currentAmount,
-          reason: 'FEE_AND_INPUT_ASSET',
-        },
-      },
     ])
     expectTypeOf(warnings).toEqualTypeOf<Sdk.SdkWarning[]>()
   })
@@ -325,7 +275,9 @@ describe('quote', () => {
       }),
     )
 
-    const { warnings } = await client.quote({ ...request, slippage: '1' })
+    const {
+      metadata: { warnings },
+    } = await client.quote(ETH, USDC, '1', { req: { slippage: '1' } })
 
     expect(warnings).toEqual([
       {
@@ -345,11 +297,13 @@ describe('quote', () => {
   test('raises HIGH_SLIPPAGE above the threshold', async () => {
     const client = await createClient()
 
-    const atThreshold = await client.quote({ ...request, slippage: '5' })
-    const above = await client.quote({ ...request, slippage: '6' })
+    const atThreshold = await client.quote(ETH, USDC, '1', {
+      req: { slippage: '5' },
+    })
+    const above = await client.quote(ETH, USDC, '1', { req: { slippage: '6' } })
 
-    expect(atThreshold.warnings).toEqual([])
-    expect(above.warnings).toEqual([
+    expect(atThreshold.metadata.warnings).toEqual([])
+    expect(above.metadata.warnings).toEqual([
       {
         type: 'HIGH_SLIPPAGE',
         message: 'The slippage is above the high-slippage threshold.',
@@ -358,21 +312,214 @@ describe('quote', () => {
     ])
   })
 
-  test('takes no per-call validation option', async () => {
-    const client = await createClient()
-
-    expectTypeOf(client.quote)
-      .parameter(1)
-      .toEqualTypeOf<Sdk.RequestOptions | undefined>()
-  })
-
   test('takes the blockchains from the client, not the options', () => {
     const misuse = async (client: Sdk.RangoClient) => {
       // @ts-expect-error the client fetches the blockchains itself
-      await client.quote(request, { meta: { blockchains } })
+      await client.quote(ETH, USDC, '1', { meta: { blockchains } })
     }
 
     expectTypeOf(misuse).toBeFunction()
+  })
+
+  test.each<[string, Sdk.Asset, Sdk.Asset, string, string, string]>([
+    ['to is the same asset as from', ETH, { ...ETH }, '1', 'to', 'SAME_ASSET'],
+    [
+      'to has the same blockchain, symbol and address as from',
+      USDC,
+      { ...USDC },
+      '1',
+      'to',
+      'SAME_ASSET',
+    ],
+    [
+      'to is the same asset and the amount is not a number',
+      ETH,
+      { ...ETH },
+      'x',
+      'to',
+      'SAME_ASSET',
+    ],
+    ['the amount is not a number', ETH, USDC, 'abc', 'amount', 'NOT_A_NUMBER'],
+    ['the amount is empty', ETH, USDC, '', 'amount', 'NOT_A_NUMBER'],
+    ['the amount is 0', ETH, USDC, '0', 'amount', 'NOT_POSITIVE'],
+    ['the amount is negative', ETH, USDC, '-1', 'amount', 'NOT_POSITIVE'],
+  ])(
+    'throws INVALID_INPUT without sending a request when %s',
+    async (_, from, to, amount, field, reason) => {
+      const client = await createClient()
+
+      const error = await quoteError(client.quote(from, to, amount, { req }))
+
+      expect(error).toMatchObject({
+        type: 'INVALID_INPUT',
+        metadata: { field, reason },
+      })
+      expect(httpClient.getBestRoute).not.toHaveBeenCalled()
+    },
+  )
+
+  test('has no metadata() method', async () => {
+    const client = await createClient()
+
+    // @ts-expect-error there is no metadata() method
+    void client.metadata
+  })
+
+  test.each([
+    ['blockchain', { ...ETH, blockchain: 'ARBITRUM' }],
+    ['symbol', { ...ETH, symbol: 'WETH' }],
+    ['address', { ...ETH, address: '0x1' }],
+  ])('sends a request whose assets differ only by %s', async (_, to) => {
+    const client = await createClient()
+
+    await client.quote(ETH, to, '1')
+
+    expect(httpClient.getBestRoute).toHaveBeenCalledOnce()
+  })
+
+  test.each(['abc', '0', '-1', '100'])(
+    'sends the slippage %j as it is',
+    async (slippage) => {
+      const client = await createClient()
+
+      await client.quote(ETH, USDC, '1', { req: { slippage } })
+
+      expect(httpClient.getBestRoute).toHaveBeenCalledWith(
+        expect.objectContaining({ slippage }),
+        expect.anything(),
+      )
+    },
+  )
+
+  test('caches a fresh Quote: quote(requestId) returns it synchronously, with the same warnings, and makes no request', async () => {
+    const client = await createClient()
+    httpClient.getBestRoute.mockResolvedValue(response({ traceId: 12 }))
+    const fresh = await client.quote(ETH, USDC, '1', { req: { slippage: '6' } })
+    httpClient.getBestRoute.mockClear()
+
+    const cached = client.quote('request-1')
+
+    expect(cached).not.toBeInstanceOf(Promise)
+    expect(cached).toStrictEqual(fresh)
+    expect(cached.metadata.warnings).toEqual([
+      {
+        type: 'HIGH_SLIPPAGE',
+        message: 'The slippage is above the high-slippage threshold.',
+        metadata: { slippage: '6' },
+      },
+    ])
+    expect(httpClient.getBestRoute).not.toHaveBeenCalled()
+    // Never called: only their return types are checked.
+    const read = () => client.quote('request-1')
+    const fetch = async () => client.quote(ETH, USDC, '1')
+    expectTypeOf(read).returns.toEqualTypeOf<Sdk.QuoteResult>()
+    expectTypeOf(fetch).returns.toEqualTypeOf<Promise<Sdk.QuoteResult>>()
+  })
+
+  test('returns a copy from quote(requestId): changing it changes no later read', async () => {
+    const client = await createClient()
+    await client.quote(ETH, USDC, '1', { req })
+
+    const first = client.quote('request-1')
+    first.data.swaps.length = 0
+    first.metadata.warnings.push({
+      type: 'HIGH_SLIPPAGE',
+      message: 'Added',
+      metadata: { slippage: '9' },
+    })
+
+    expect(client.quote('request-1').data.swaps).toHaveLength(1)
+    expect(client.quote('request-1').metadata.warnings).toEqual([])
+  })
+
+  test('throws INVALID_INPUT requestId NOT_FOUND synchronously for an unknown request ID', async () => {
+    const client = await createClient()
+
+    const before = await expectThrownSync(() => client.quote('request-1'))
+    await client.quote(ETH, USDC, '1', { req })
+    const after = await expectThrownSync(() => client.quote('request-2'))
+
+    expect(before).toMatchObject(NOT_FOUND)
+    expect(after).toMatchObject(NOT_FOUND)
+  })
+
+  test('caches nothing when quote() throws: its request ID is NOT_FOUND afterwards', async () => {
+    const client = await createClient()
+    httpClient.getBestRoute.mockResolvedValue(
+      response({
+        result: {
+          outputAmount: '3000',
+          resultType: LegacySdk.RoutingResultType.OK,
+          swaps: [swap({ fromAmountMinValue: '2' })],
+        },
+      }),
+    )
+
+    const error = await quoteError(client.quote(ETH, USDC, '1', { req }))
+    const read = await expectThrownSync(() => client.quote('request-1'))
+
+    expect(error).toMatchObject({ type: 'BRIDGE_LIMIT' })
+    expect(read).toMatchObject(NOT_FOUND)
+  })
+
+  test('throws the Error of a cached Quote whose checks fail, synchronously', async () => {
+    const client = await createClient()
+    const {
+      metadata: { requestId, error },
+    } = await cacheQuote(client, { swaps: [swap({ fromAmountMinValue: '2' })] })
+
+    const thrown = await expectThrownSync(() => client.quote(requestId))
+
+    expect(error).toMatchObject({ type: 'BRIDGE_LIMIT' })
+    expect(thrown).toMatchObject({ type: 'BRIDGE_LIMIT' })
+  })
+
+  test("finds a Quote fetched by quotes(), with that call's /routing/bests trace ID and the entry's warnings", async () => {
+    const client = await createClient()
+    httpClient.getAllRoutes.mockResolvedValueOnce({
+      ...quotesResponse({ swaps: [swap({ toAmount: '2400' })] }),
+      traceId: 77,
+    })
+    const {
+      data: [entry],
+    } = await client.quotes(ETH, USDC, '1', { req })
+
+    const cached = client.quote('request-1')
+
+    expect(cached).toStrictEqual({
+      data: entry?.data,
+      metadata: {
+        requestId: 'request-1',
+        traceId: 77,
+        warnings: entry?.metadata.warnings,
+      },
+    })
+    expect(cached.metadata.warnings).toHaveLength(1)
+  })
+
+  test('confirm() works with the request ID of a quote() result', async () => {
+    const client = await createClient()
+    httpClient.confirmRoute.mockResolvedValue(confirmResponse('request-1'))
+    const {
+      metadata: { requestId },
+    } = await client.quote(ETH, USDC, '1', { req })
+
+    const confirmed = await client.confirm(requestId, SELECTED_WALLETS, {
+      req: { destination: DESTINATION },
+    })
+
+    expect(httpClient.confirmRoute.mock.lastCall?.[0]).toStrictEqual({
+      requestId: 'request-1',
+      selectedWallets: Object.fromEntries(
+        Object.entries(SELECTED_WALLETS).map(([blockchain, { address }]) => [
+          blockchain,
+          address,
+        ]),
+      ),
+      destination: DESTINATION,
+    })
+    expect(confirmed.data.requestId).toBe('request-1')
+    expect(confirmed.data.slippage).toBe('1.5')
   })
 
   test('raises HIGH_FEE and LONG_DURATION at the thresholds', async () => {
@@ -398,7 +545,9 @@ describe('quote', () => {
       }),
     )
 
-    const { warnings } = await client.quote(request)
+    const {
+      metadata: { warnings },
+    } = await client.quote(ETH, USDC, '1', { req })
 
     expect(warnings).toEqual([
       {
@@ -415,278 +564,6 @@ describe('quote', () => {
     ])
   })
 
-  test.each<[string, Record<string, unknown>, string, string]>([
-    ['to is the same asset as from', { to: { ...ETH } }, 'to', 'SAME_ASSET'],
-    [
-      'to has the same blockchain, symbol and address as from',
-      { from: USDC, to: { ...USDC } },
-      'to',
-      'SAME_ASSET',
-    ],
-    [
-      'to is the same asset and the amount is not a number',
-      { to: { ...ETH }, amount: 'x' },
-      'to',
-      'SAME_ASSET',
-    ],
-    ['the amount is not a number', { amount: 'abc' }, 'amount', 'NOT_A_NUMBER'],
-    ['the amount is empty', { amount: '' }, 'amount', 'NOT_A_NUMBER'],
-    ['the amount is 0', { amount: '0' }, 'amount', 'NOT_POSITIVE'],
-    ['the amount is negative', { amount: '-1' }, 'amount', 'NOT_POSITIVE'],
-  ])(
-    'throws INVALID_INPUT without sending a request when %s',
-    async (_, overrides, field, reason) => {
-      const client = await createClient()
-      // Untyped callers can send anything; the checks still run.
-      const error = await quoteError(client.quote({ ...request, ...overrides }))
-
-      expect(error).toMatchObject({
-        type: 'INVALID_INPUT',
-        metadata: { field, reason },
-      })
-      expect(httpClient.getBestRoute).not.toHaveBeenCalled()
-    },
-  )
-
-  test.each([
-    ['leaves the destination key out when the request has none', {}],
-    [
-      'leaves the destination key out when it is undefined',
-      { destination: undefined },
-    ],
-    ['forwards an empty destination', { destination: '' }],
-  ])('%s, without checking it', async (_, given) => {
-    const { RangoClient } = await loadSdk()
-    const client = new RangoClient({ apiKey: 'test-key' })
-    const { destination: _destination, ...withoutDestination } = request
-    const sent = { ...withoutDestination, ...given }
-
-    await client.quote(sent)
-
-    expect(httpClient.getBestRoute.mock.lastCall?.[0]).toStrictEqual({
-      checkPrerequisites: true,
-      ...sent,
-      selectedWallets: SENT_SELECTED_WALLETS,
-    })
-    expect(httpClient.getBlockchains).not.toHaveBeenCalled()
-  })
-
-  test.each([
-    [
-      "doesn't match the destination blockchain's patterns",
-      '0x123',
-      blockchains,
-      'PATTERN_MISMATCH',
-    ],
-    [
-      'only matches the patterns of another blockchain',
-      DESTINATION,
-      [chain('ETH', ['^(0x)[0-9A-Fa-f]{40}$']), chain('BSC', ['^bnb1'])],
-      'PATTERN_MISMATCH',
-    ],
-    [
-      'has a blockchain missing from blockchains',
-      DESTINATION,
-      [chain('ETH', ['^(0x)[0-9A-Fa-f]{40}$'])],
-      'NO_ADDRESS_PATTERNS',
-    ],
-    [
-      'has a blockchain with no address patterns',
-      DESTINATION,
-      [chain('BSC', [])],
-      'NO_ADDRESS_PATTERNS',
-    ],
-    ['is only whitespace', ' ', blockchains, 'PATTERN_MISMATCH'],
-  ])(
-    'throws INVALID_INPUT without sending a request when the destination %s',
-    async (_, destination, chains, reason) => {
-      const client = await createClient(chains)
-
-      const error = await quoteError(client.quote({ ...request, destination }))
-
-      expect(error).toMatchObject({
-        type: 'INVALID_INPUT',
-        metadata: { field: 'destination', reason },
-      })
-      expect(httpClient.getBestRoute).not.toHaveBeenCalled()
-    },
-  )
-
-  test('fetches the blockchain list once on a cold cache, with no signal, and caches it', async () => {
-    const client = await createClient()
-
-    await client.quote(request)
-
-    expect(httpClient.getBlockchains.mock.calls).toStrictEqual([
-      [{ signal: undefined }],
-    ])
-    expect(httpClient.getBestRoute).toHaveBeenCalledOnce()
-  })
-
-  test("doesn't fetch the blockchain list again once it is cached", async () => {
-    const client = await createClient()
-
-    await client.quote(request)
-    await client.quote(request)
-    await quoteError(client.quote({ ...request, destination: '0x123' }))
-
-    expect(httpClient.getBlockchains).toHaveBeenCalledOnce()
-    expect(httpClient.getBestRoute).toHaveBeenCalledTimes(2)
-  })
-
-  test('keeps a cached empty blockchain list', async () => {
-    const client = await createClient([])
-
-    const first = await quoteError(client.quote(request))
-    const second = await quoteError(client.quote(request))
-
-    for (const error of [first, second]) {
-      expect(error).toMatchObject({
-        type: 'INVALID_INPUT',
-        metadata: { field: 'destination', reason: 'NO_ADDRESS_PATTERNS' },
-      })
-    }
-    expect(httpClient.getBlockchains).toHaveBeenCalledOnce()
-  })
-
-  test('sends the signal with the blockchain list fetch', async () => {
-    const client = await createClient()
-    const controller = new AbortController()
-
-    await client.quote(request, { signal: controller.signal })
-
-    expect(httpClient.getBlockchains.mock.lastCall).toStrictEqual([
-      { signal: controller.signal },
-    ])
-  })
-
-  test('throws an SdkError typed by HTTP status when the blockchain list fetch fails, caching nothing, and fetches again on the next call', async () => {
-    const client = await createClient()
-    httpClient.getBlockchains.mockRejectedValueOnce(
-      httpError(SERVER_ERROR, { error: 'Server is down' }),
-    )
-
-    const error = await quoteError(client.quote(request))
-
-    expect(error).toMatchObject({
-      type: 'SERVER_ERROR',
-      message: 'Server is down',
-    })
-    expect(httpClient.getBestRoute).not.toHaveBeenCalled()
-
-    await client.quote(request)
-
-    expect(httpClient.getBlockchains).toHaveBeenCalledTimes(2)
-    expect(httpClient.getBestRoute).toHaveBeenCalledOnce()
-  })
-
-  test('throws REQUEST_CANCELED when the signal aborts the blockchain list fetch, caching nothing', async () => {
-    const client = await createClient()
-    const controller = new AbortController()
-    httpClient.getBlockchains.mockImplementationOnce(async () => {
-      controller.abort()
-      throw new TypeError('aborted')
-    })
-
-    const error = await quoteError(
-      client.quote(request, { signal: controller.signal }),
-    )
-
-    expect(error).toHaveProperty('type', 'REQUEST_CANCELED')
-    expect(httpClient.getBestRoute).not.toHaveBeenCalled()
-  })
-
-  test("two clients don't share a cached blockchain list", async () => {
-    const first = await createClient()
-    const second = await createClient()
-
-    await first.quote(request)
-    await second.quote(request)
-
-    expect(httpClient.getBlockchains).toHaveBeenCalledTimes(2)
-  })
-
-  test('has no metadata() method', async () => {
-    const client = await createClient()
-
-    // @ts-expect-error there is no metadata() method
-    void client.metadata
-  })
-
-  test("reads the destination blockchain from the request's `to`", async () => {
-    const client = await createClient([
-      chain('BSC', ['^(0x)[0-9A-Fa-f]{40}$']),
-      chain('BNB', ['^bnb1']),
-    ])
-
-    const error = await quoteError(
-      client.quote({ ...request, to: { ...USDC, blockchain: 'BNB' } }),
-    )
-    await client.quote(request)
-
-    expect(error).toMatchObject({
-      type: 'INVALID_INPUT',
-      metadata: { field: 'destination', reason: 'PATTERN_MISMATCH' },
-    })
-    expect(httpClient.getBestRoute).toHaveBeenCalledOnce()
-  })
-
-  test('sends a destination that matches any pattern, skipping a pattern that is not a valid regular expression', async () => {
-    const client = await createClient([
-      chain('BSC', ['^invalid($', '^bnb1', '^(0x)[0-9a-f]{40}$']),
-    ])
-
-    await client.quote(request)
-
-    expect(httpClient.getBestRoute).toHaveBeenCalledOnce()
-  })
-
-  test.each<[string, Record<string, unknown>, string, string]>([
-    ['to is the same asset as from', { to: { ...ETH } }, 'to', 'SAME_ASSET'],
-    ['the amount is not a number', { amount: 'abc' }, 'amount', 'NOT_A_NUMBER'],
-  ])(
-    'checks the request before the destination when %s',
-    async (_, overrides, field, reason) => {
-      const client = await createClient()
-
-      const error = await quoteError(
-        client.quote({ ...request, ...overrides, destination: '0x123' }),
-      )
-
-      expect(error).toMatchObject({
-        type: 'INVALID_INPUT',
-        metadata: { field, reason },
-      })
-      expect(httpClient.getBlockchains).not.toHaveBeenCalled()
-    },
-  )
-
-  test.each([
-    ['blockchain', { ...ETH, blockchain: 'ARBITRUM' }],
-    ['symbol', { ...ETH, symbol: 'WETH' }],
-    ['address', { ...ETH, address: '0x1' }],
-  ])('sends a request whose assets differ only by %s', async (_, to) => {
-    const client = await createClient()
-
-    await client.quote({ ...request, from: ETH, to })
-
-    expect(httpClient.getBestRoute).toHaveBeenCalledOnce()
-  })
-
-  test.each(['abc', '0', '-1', '100'])(
-    'sends the slippage %j as it is',
-    async (slippage) => {
-      const client = await createClient()
-
-      await client.quote({ ...request, slippage })
-
-      expect(httpClient.getBestRoute).toHaveBeenCalledWith(
-        expect.objectContaining({ slippage }),
-        expect.anything(),
-      )
-    },
-  )
-
   test('throws REQUEST_CANCELED when the signal aborts the request, even for an HTTP 400', async () => {
     const client = await createClient()
     const controller = new AbortController()
@@ -697,7 +574,7 @@ describe('quote', () => {
     })
 
     const error = await quoteError(
-      client.quote(request, { signal: controller.signal }),
+      client.quote(ETH, USDC, '1', { req, signal: controller.signal }),
     )
 
     expect(error).toMatchObject({
@@ -716,7 +593,7 @@ describe('quote', () => {
     })
     httpClient.getBestRoute.mockRejectedValue(badRequest)
 
-    const error = await quoteError(client.quote(request))
+    const error = await quoteError(client.quote(ETH, USDC, '1', { req }))
 
     expect(error).toMatchObject({
       message: 'Amount is too small',
@@ -731,7 +608,7 @@ describe('quote', () => {
     const serverError = httpError(SERVER_ERROR, { errorCode: 42, traceId: 7 })
     httpClient.getBestRoute.mockRejectedValue(serverError)
 
-    const error = await quoteError(client.quote(request))
+    const error = await quoteError(client.quote(ETH, USDC, '1', { req }))
 
     expect(error).toMatchObject({
       message: 'The request failed.',
@@ -746,7 +623,7 @@ describe('quote', () => {
     const networkError = new Error('Network Error')
     httpClient.getBestRoute.mockRejectedValue(networkError)
 
-    const error = await quoteError(client.quote(request))
+    const error = await quoteError(client.quote(ETH, USDC, '1', { req }))
 
     expect(error).toMatchObject({
       type: 'REQUEST_FAILED',
@@ -765,7 +642,7 @@ describe('quote', () => {
     })
     httpClient.getBestRoute.mockResolvedValue(failed)
 
-    const error = await quoteError(client.quote(request))
+    const error = await quoteError(client.quote(ETH, USDC, '1', { req }))
 
     expect(error).toMatchObject({
       message: 'Invalid asset',
@@ -783,7 +660,7 @@ describe('quote', () => {
     })
     httpClient.getBestRoute.mockResolvedValue(empty)
 
-    const error = await quoteError(client.quote(request))
+    const error = await quoteError(client.quote(ETH, USDC, '1', { req }))
 
     expect(error).toMatchObject({
       message: 'No result was found for this request.',
@@ -804,7 +681,7 @@ describe('quote', () => {
       }),
     )
 
-    const error = await quoteError(client.quote(request))
+    const error = await quoteError(client.quote(ETH, USDC, '1', { req }))
 
     expect(error).toMatchObject({ type: 'NO_RESULT', metadata: {} })
   })
@@ -825,7 +702,7 @@ describe('quote', () => {
       }),
     )
 
-    const error = await quoteError(client.quote(request))
+    const error = await quoteError(client.quote(ETH, USDC, '1', { req }))
 
     expect(error).toMatchObject({
       type: 'BRIDGE_LIMIT',
@@ -852,10 +729,12 @@ describe('quote', () => {
       },
     })
     httpClient.getBestRoute.mockResolvedValue(flaggedResponse)
-    const { slippage: _, ...withoutSlippage } = request
+    const { slippage: _, ...withoutSlippage } = req
 
-    for (const sent of [request, withoutSlippage]) {
-      const error = await quoteError(client.quote(sent))
+    for (const sent of [req, withoutSlippage]) {
+      const error = await quoteError(
+        client.quote(ETH, USDC, '1', { req: sent }),
+      )
 
       expect(error).toMatchObject({
         type: 'UNKNOWN_SLIPPAGE',
@@ -868,7 +747,7 @@ describe('quote', () => {
     const client = await createClient()
     httpClient.getBestRoute.mockResolvedValue(null)
 
-    const error = await quoteError(client.quote(request))
+    const error = await quoteError(client.quote(ETH, USDC, '1', { req }))
 
     expect(error).toHaveProperty('type', 'REQUEST_FAILED')
     expect(error).toHaveProperty('cause', expect.any(TypeError))
@@ -883,7 +762,7 @@ describe('quote', () => {
     })
 
     const error = await quoteError(
-      client.quote(request, { signal: controller.signal }),
+      client.quote(ETH, USDC, '1', { req, signal: controller.signal }),
     )
 
     expect(error).toHaveProperty('type', 'REQUEST_CANCELED')
@@ -901,7 +780,7 @@ describe('quote', () => {
     })
 
     const error = await quoteError(
-      client.quote(request, { signal: controller.signal }),
+      client.quote(ETH, USDC, '1', { req, signal: controller.signal }),
     )
 
     expect(error).toBe(raised)
@@ -917,7 +796,7 @@ describe('quote', () => {
     })
 
     const error = await quoteError(
-      client.quote(request, { signal: controller.signal }),
+      client.quote(ETH, USDC, '1', { req, signal: controller.signal }),
     )
 
     expect(error).toMatchObject({ type: 'NO_RESULT' })
@@ -932,7 +811,7 @@ describe('quote', () => {
 
     let diagnosisMessage: unknown = 'not set'
     try {
-      await client.quote(request)
+      await client.quote(ETH, USDC, '1', { req })
     } catch (error) {
       if (!(error instanceof SdkError)) {
         throw error

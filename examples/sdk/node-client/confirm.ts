@@ -1,13 +1,24 @@
-import type { QuotesResult } from '@rango-dev/sdk'
+import type { QuotesResult, SelectedWallets } from '@rango-dev/sdk'
 
 import { SdkError } from '@rango-dev/sdk'
 
 import { describeInvalidInput } from './invalid-input.js'
-import { selectedWallets } from './quote.js'
 import { client } from './rango.js'
 import { printWarnings } from './warnings.js'
 
 const TIMEOUT_MS = 30_000
+
+// Set these to wallets you own; the server checks their balances.
+const selectedWallets: SelectedWallets = {
+  BSC: {
+    address: '0x0000000000000000000000000000000000000001',
+    walletId: 'metamask',
+  },
+  AVAX_CCHAIN: {
+    address: '0x0000000000000000000000000000000000000001',
+    walletId: 'metamask',
+  },
+}
 
 export async function confirmFirstQuote(quotes: QuotesResult) {
   // confirm() doesn't check a Quote's error, so don't offer a Quote whose entry has one.

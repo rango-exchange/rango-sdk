@@ -30,10 +30,6 @@ export type LegacyClient = Pick<
 /** What the quote methods return: the result in `data`, and what is known about the call in `metadata`. */
 export type Result<T, M> = { data: T; metadata: M }
 
-export type RequestOptions = {
-  signal?: AbortSignal
-}
-
 // What a client caches, one value per slot. Private: read only through the SDK's methods, always as a copy.
 export type CacheSchema = {
   // Quotes by request ID, for the last 100 cached.

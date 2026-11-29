@@ -18,7 +18,6 @@ import {
   httpClient,
   recordingNamespaces,
   resetHttpClient,
-  SELECTED_WALLETS,
   settle,
   statusResponse,
   succeeded,
@@ -102,7 +101,7 @@ describe('execute() edge cases', () => {
   ][] = [
     ['an unknown ID', async () => 'request-typo'],
     [
-      'the request ID of a quote() Route',
+      'the request ID of a Quote that quote() fetched and nobody confirmed',
       async (client) => {
         httpClient.getBestRoute.mockResolvedValue({
           ...confirmResponse('request-quoted').result,
@@ -110,13 +109,8 @@ describe('execute() edge cases', () => {
           errorCode: null,
           traceId: null,
         })
-        const { data } = await client.quote({
-          from: ETH,
-          to: USDC,
-          amount: '1',
-          selectedWallets: SELECTED_WALLETS,
-        })
-        return data.requestId
+        const { metadata } = await client.quote(ETH, USDC, '1')
+        return metadata.requestId
       },
     ],
     [

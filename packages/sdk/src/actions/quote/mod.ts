@@ -2,18 +2,16 @@ export {
   checkErrors,
   checkResponse,
   checkWarnings,
-  generateResult,
   getCachedQuote,
   toCachedQuote,
 } from './helpers.js'
 export { MAX_CACHED_QUOTES } from './constants.js'
-export { fetchQuote } from './quote.js'
+export { fetchQuote, readQuote } from './quote.js'
 export type {
   CachedQuote,
   CheckedResponse,
   ErrorFields,
   OriginalData,
-  QuoteRequest,
   QuoteResult,
   Quote,
   Route,
@@ -27,6 +25,7 @@ export {
   loadBlockchains,
   omitErrorFields,
   omitRouteErrorFields,
+  toRoute,
   validateSwapRequest,
 } from './utils.js'
 export {

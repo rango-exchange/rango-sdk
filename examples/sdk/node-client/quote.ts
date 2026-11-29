@@ -1,4 +1,4 @@
-import type { QuoteRequest, SelectedWallets } from '@rango-dev/sdk'
+import type { Asset, QuoteResult, QuotesReq } from '@rango-dev/sdk'
 
 import { SdkError } from '@rango-dev/sdk'
 
@@ -9,44 +9,31 @@ import { printWarnings } from './warnings.js'
 
 const TIMEOUT_MS = 30_000
 
-// Set these to wallets you own; the server checks their balances.
-export const selectedWallets: SelectedWallets = {
-  BSC: {
-    address: '0x0000000000000000000000000000000000000001',
-    walletId: 'metamask',
-  },
-  AVAX_CCHAIN: {
-    address: '0x0000000000000000000000000000000000000001',
-    walletId: 'metamask',
-  },
+const from: Asset = { blockchain: 'BSC', symbol: 'BNB', address: null }
+const to: Asset = {
+  blockchain: 'AVAX_CCHAIN',
+  symbol: 'USDT.E',
+  address: '0xc7198437980c041c805a1edcba50c1ce5db95118',
 }
 
-const request: QuoteRequest = {
-  from: { blockchain: 'BSC', symbol: 'BNB', address: null },
-  to: {
-    blockchain: 'AVAX_CCHAIN',
-    symbol: 'USDT.E',
-    address: '0xc7198437980c041c805a1edcba50c1ce5db95118',
-  },
-  amount: '0.1',
-  selectedWallets,
-  slippage: '1.0',
-  ...affiliate,
-}
+const req: QuotesReq = { slippage: '1.0', ...affiliate }
 
-export async function printRoute() {
+export async function printBestQuote(): Promise<QuoteResult | undefined> {
   try {
-    const { data: route, warnings } = await client.quote(request, {
+    // The client caches the Quote by its request ID, for confirm().
+    const { data: quote, metadata } = await client.quote(from, to, '0.1', {
+      req,
       signal: AbortSignal.timeout(TIMEOUT_MS),
     })
 
-    const swappers = route.result.swaps
-      .map((swap) => swap.swapperId)
-      .join(' -> ')
+    const swappers = quote.swaps.map((swap) => swap.swapperId).join(' -> ')
+    const outputAmount = quote.swaps[quote.swaps.length - 1]?.toAmount
     console.log(
-      `Best route: ${route.requestAmount} ${route.from.symbol} -> ${route.result.outputAmount} ${route.to.symbol} via ${swappers}`,
+      `Best quote: ${quote.requestAmount} ${quote.from.symbol} -> ${outputAmount} ${quote.to.symbol} via ${swappers}`,
     )
-    printWarnings(warnings)
+    printWarnings(metadata.warnings)
+    // A cached request ID reads the same result again, with no request.
+    return client.quote(metadata.requestId)
   } catch (error) {
     if (!(error instanceof SdkError)) {
       throw error

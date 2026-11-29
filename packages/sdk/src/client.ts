@@ -4,19 +4,13 @@ import type {
   ExecutionEngine,
   ExecutionHistory,
   ExecutionOptions,
-  QuoteRequest,
   QuoteResult,
   QuotesOptions,
   QuotesResult,
   SelectedWallets,
 } from './actions/mod.js'
 import type { RangoClientConfig, ResolvedConfig } from './configs.js'
-import type {
-  CacheSchema,
-  ClientState,
-  LegacyClient,
-  RequestOptions,
-} from './types.js'
+import type { CacheSchema, ClientState, LegacyClient } from './types.js'
 import type { Asset } from 'rango-sdk'
 
 import { RangoClient as LegacyRangoClient } from 'rango-sdk'
@@ -31,6 +25,7 @@ import {
   getAllExecutions,
   getExecution,
   pauseExecutions,
+  readQuote,
   readQuotes,
   resumeExecutions,
   startOrUnblockExecution,
@@ -84,29 +79,65 @@ export class RangoClient {
   }
 
   /**
-   * The best Route in one step, when you have the user's wallets.
+   * A cached Quote, without a request.
    *
-   * A set `destination` is checked against the cached blockchain list, fetched on first need.
+   * It finds a Quote cached by `quote()` or `quotes()`, and runs it through the same checks as a fresh call. The
+   * client keeps the last 100 Quotes.
    *
-   * @param request - `checkPrerequisites` defaults to `true`.
-   * @returns `data`: a Route, and the `warnings` that apply.
-   * @throws {@link SdkError}
+   * @param requestId - The `metadata.requestId` of a `quote()` result or a `quotes()` entry.
+   * @returns `data`: the Quote. `metadata`: its `requestId`, the `traceId` of the request that fetched it, and its
+   * `warnings`.
+   * @throws {@link SdkError} synchronously: `INVALID_INPUT` with `{ field: 'requestId', reason: 'NOT_FOUND' }` when
+   * the request ID isn't cached, or the Error of a Quote whose checks fail.
    * @example
    * ```ts
-   * const { data: route, warnings } = await client.quote({
-   *   from,
-   *   to,
-   *   amount,
-   *   selectedWallets,
-   * })
+   * const { metadata } = await client.quote(from, to, '1')
+   * // Later, without a request:
+   * const { data: quote, metadata: { warnings } } = client.quote(metadata.requestId)
    * ```
    * @see https://github.com/rango-exchange/rango-sdk/blob/main/packages/sdk/README.md#quote
    */
-  async quote(
-    request: QuoteRequest,
-    opts?: RequestOptions,
-  ): Promise<QuoteResult> {
-    return fetchQuote(this.#state(), request, opts)
+  quote(requestId: string): QuoteResult
+  /**
+   * The best Quote for a swap, without a wallet.
+   *
+   * It takes the same arguments as `quotes()`. It doesn't check balances: `INSUFFICIENT_BALANCE` waits for
+   * `confirm()`. A successful call caches its Quote by request ID, for `confirm()` and `quote(requestId)`.
+   *
+   * @returns `data`: the Quote. `metadata`: its `requestId`, the `/routing/best` `traceId` and the `warnings` that
+   * apply.
+   * @throws {@link SdkError}
+   * @example
+   * ```ts
+   * const { data: quote, metadata } = await client.quote(
+   *   { blockchain: 'ETH', symbol: 'ETH', address: null },
+   *   {
+   *     blockchain: 'BSC',
+   *     symbol: 'USDC',
+   *     address: '0x8ac76a51cc950d9822d68b83fe1ad97b32cd580d',
+   *   },
+   *   '1',
+   *   { req: { slippage: '1' } },
+   * )
+   * const { requestId, warnings } = metadata
+   * ```
+   * @see https://github.com/rango-exchange/rango-sdk/blob/main/packages/sdk/README.md#quote
+   */
+  quote(
+    from: Asset,
+    to: Asset,
+    amount: string,
+    options?: QuotesOptions,
+  ): Promise<QuoteResult>
+  quote(
+    ...args:
+      | [requestId: string]
+      | [from: Asset, to: Asset, amount: string, options?: QuotesOptions]
+  ): QuoteResult | Promise<QuoteResult> {
+    if (args.length === 1) {
+      return readQuote(this.#cache, args[0])
+    }
+    return fetchQuote(this.#state(), ...args)
   }
 
   /**
@@ -174,10 +205,12 @@ export class RangoClient {
   /**
    * Turns the cached Quote with this request ID into a Route for the user's wallets.
    *
-   * A set `req.destination` is checked as in `quote()`. A copy of the result is kept in the cache's
-   * `confirmed` slot for `execute()`, for the last 10 confirms; confirming the same Quote again replaces it.
+   * A set `req.destination` is checked against the cached blockchain list, fetched on first need. A copy of the
+   * result is kept in the cache's `confirmed` slot for `execute()`, for the last 10 confirms; confirming the same
+   * Quote again replaces it.
    *
-   * @param requestId - The `metadata.requestId` of a `quotes()` entry. The client keeps the last 100 Quotes.
+   * @param requestId - The `metadata.requestId` of a `quote()` result or a `quotes()` entry. The client keeps the
+   * last 100 Quotes.
    * @returns `data`: a Route, and the `warnings` that apply.
    * @throws {@link SdkError}
    * @example
