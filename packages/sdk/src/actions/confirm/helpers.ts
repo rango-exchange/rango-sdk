@@ -1,14 +1,17 @@
-import type { CheckedResponse } from './types.js'
+import type { CheckedResponse, ConfirmedQuote } from './types.js'
 import type { Cache } from '../../cache/mod.js'
 import type { CacheSchema } from '../../types.js'
-import type { CachedQuote, Route, SelectedWallets } from '../quote/mod.js'
+import type { CachedQuote, SelectedWallets } from '../quote/mod.js'
 import type { ConfirmRouteRequest, ConfirmRouteResponse } from 'rango-sdk'
 
 import { withNewest } from '../../cache/mod.js'
 import { NO_RESULT_MESSAGE, SdkError } from '../../errors/mod.js'
 import {
   buildSelectedWalletAddresses,
-  checkResponse as checkRouteResponse,
+  cacheQuote,
+  checkRoutingResult,
+  toQuote,
+  toRoute,
 } from '../quote/mod.js'
 
 import { MAX_CACHED_CONFIRMED } from './constants.js'
@@ -26,7 +29,10 @@ export function buildConfirmRouteRequest(
   }
 }
 
-// The whole-response check: REQUEST_FAILED for a failed confirm, NO_RESULT for no result or no routing result.
+/*
+ * The whole-response check: REQUEST_FAILED for a failed confirm, NO_RESULT for no result, and NO_RESULT with the first
+ * diagnosis message for no routing result.
+ */
 export function checkResponse(response: ConfirmRouteResponse): CheckedResponse {
   if (!response.ok || response.error) {
     throw new SdkError(
@@ -36,66 +42,70 @@ export function checkResponse(response: ConfirmRouteResponse): CheckedResponse {
     )
   }
 
-  if (!response.result) {
+  const route = response.result
+  if (!route) {
     throw new SdkError('NO_RESULT', NO_RESULT_MESSAGE, { metadata: {} })
   }
-  // The confirm `result` has no error fields of its own, so they are set to null for quote's check.
-  const route = {
-    ...response.result,
-    error: null,
-    errorCode: null,
-    traceId: null,
+  return {
+    traceId: response.traceId,
+    route: { ...route, result: checkRoutingResult(route, route.result) },
   }
-  checkRouteResponse(route)
-  return { response, route }
 }
 
 /*
  * The confirmed Quote: the confirm response's amount, swaps and validation status, with the cached Quote's `from`,
  * `to` and `slippage`. Its original data is the cached Quote's when it was confirmed before, else the cached Quote's
- * own fields, so the first fetch always wins.
+ * own fields, so the first fetch always wins. It carries the Route, the confirmed result plus the selected wallets.
  */
-export function toCachedQuote(
+export function toConfirmedQuote(
+  requestId: string,
   cached: CachedQuote,
-  checked: CheckedResponse,
-): CachedQuote {
-  const { response, route } = checked
-  const quote = cached.data
-  return {
-    data: {
-      requestAmount: route.requestAmount,
-      from: quote.from,
-      to: quote.to,
-      resultType: route.result.resultType,
-      swaps: route.result.swaps,
-      validationStatus: route.validationStatus ?? [],
-      ...(quote.slippage === undefined ? {} : { slippage: quote.slippage }),
-    },
-    metadata: {
-      traceId: response.traceId,
-      originalData: cached.metadata.originalData ?? {
-        requestAmount: quote.requestAmount,
-        resultType: quote.resultType,
-        swaps: quote.swaps,
-        validationStatus: quote.validationStatus,
+  selectedWallets: SelectedWallets,
+) {
+  return ({ traceId, route }: CheckedResponse): ConfirmedQuote => {
+    const quote = cached.data
+    return {
+      requestId,
+      data: toQuote(
+        {
+          requestAmount: route.requestAmount,
+          from: quote.from,
+          to: quote.to,
+        },
+        route.result,
+        route.validationStatus ?? [],
+        quote.slippage,
+      ),
+      metadata: {
+        traceId,
+        originalData: cached.metadata.originalData ?? {
+          requestAmount: quote.requestAmount,
+          resultType: quote.resultType,
+          swaps: quote.swaps,
+          validationStatus: quote.validationStatus,
+        },
       },
-    },
+      route: toRoute(route, selectedWallets, quote.slippage),
+    }
   }
 }
 
-// Writes a clone of the confirm's Route to `confirmed`, under its request ID, for `execute()`.
-export function cacheConfirmedRoute(
-  cache: Cache<CacheSchema>,
-  requestId: string,
-  route: Route,
-): void {
-  cache.set(
-    'confirmed',
-    withNewest(
-      cache.get('confirmed'),
-      requestId,
-      structuredClone(route),
-      MAX_CACHED_CONFIRMED,
-    ),
-  )
+/*
+ * Writes a clone of the confirmed Quote to `quotes`, and a clone of its Route to `confirmed` for `execute()`, both
+ * under its request ID, and passes it on unchanged.
+ */
+export function cacheConfirmedQuote(cache: Cache<CacheSchema>) {
+  return <T extends ConfirmedQuote>(entry: T): T => {
+    cacheQuote(cache)(entry)
+    cache.set(
+      'confirmed',
+      withNewest(
+        cache.get('confirmed'),
+        entry.requestId,
+        structuredClone(entry.route),
+        MAX_CACHED_CONFIRMED,
+      ),
+    )
+    return entry
+  }
 }

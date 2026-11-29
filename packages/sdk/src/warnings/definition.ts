@@ -6,8 +6,14 @@
  * 4. Document it in the README's Warnings table, and how its figures are computed as JSDoc on its metadata type here.
  */
 
-import type { Quote } from '../actions/quote/mod.js'
-import type { Amount, Asset, WalletRequiredAssets } from 'rango-sdk'
+import type {
+  Amount,
+  Asset,
+  BlockchainValidationStatus,
+  RoutingResultType,
+  SwapResult,
+  WalletRequiredAssets,
+} from 'rango-sdk'
 
 /**
  * The `warningLevel` of `HIGH_VALUE_LOSS`, from the unrounded price impact: `high` at or below `-10`, otherwise `low`
@@ -133,10 +139,13 @@ export type QuoteConfirmedWarningMetadata = {
    * The Quote's original data: these fields as the first fetch (`quote()` or `quotes()`) returned them, kept by every
    * later confirm, so the app can show what the confirm changed.
    */
-  originalData: Pick<
-    Quote,
-    'requestAmount' | 'resultType' | 'swaps' | 'validationStatus'
-  >
+  originalData: {
+    requestAmount: string
+    resultType: RoutingResultType
+    swaps: SwapResult[]
+    /** `[]` when the server sent none. */
+    validationStatus: BlockchainValidationStatus[]
+  }
 }
 
 export type SdkWarningMetadata = {

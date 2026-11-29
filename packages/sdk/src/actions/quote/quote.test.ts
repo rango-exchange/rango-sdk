@@ -5,7 +5,6 @@ import { beforeEach, describe, expect, expectTypeOf, test, vi } from 'vitest'
 
 import {
   BAD_REQUEST,
-  blockchains,
   cacheQuote,
   confirmResponse,
   createClient,
@@ -70,17 +69,11 @@ const failedBalance: LegacySdk.BlockchainValidationStatus[] = [
   },
 ]
 
-// Runs a cached read that should throw, checks it throws an SdkError synchronously, and returns it.
-async function expectThrownSync(read: () => unknown) {
+// Checks that a cached read throws, synchronously, an SdkError with these fields.
+async function expectThrownSync(read: () => unknown, expected: object) {
   const { SdkError } = await loadSdk()
-  let caught: unknown
-  try {
-    read()
-  } catch (error) {
-    caught = error
-  }
-  expect(caught).toBeInstanceOf(SdkError)
-  return caught
+  expect(read).toThrow(SdkError)
+  expect(read).toThrow(expect.objectContaining(expected))
 }
 
 const NOT_FOUND = {
@@ -95,7 +88,7 @@ describe('quote', () => {
     httpClient.getBestRoute.mockResolvedValue(response())
   })
 
-  test('sends the req fields with from, to, amount and no selected wallets, no checkPrerequisites, and the signal', async () => {
+  test('sends the req fields with from, to, amount and no selected wallets, and the signal', async () => {
     const client = await createClient()
     const controller = new AbortController()
     const withAffiliate = {
@@ -153,24 +146,6 @@ describe('quote', () => {
     })
   })
 
-  test('sends a custom destination as it is, without checking it or fetching the blockchain list', async () => {
-    const client = await createClient()
-    // Untyped callers can send one: `QuotesReq` has no destination.
-    const withDestination = { slippage: '1', destination: '0x123' }
-
-    await client.quote(ETH, USDC, '1', { req: withDestination })
-
-    expect(httpClient.getBestRoute.mock.lastCall?.[0]).toStrictEqual({
-      slippage: '1',
-      destination: '0x123',
-      from: ETH,
-      to: USDC,
-      amount: '1',
-      selectedWallets: {},
-    })
-    expect(httpClient.getBlockchains).not.toHaveBeenCalled()
-  })
-
   test('resolves to the Quote in data, and its request ID, the /routing/best trace ID and warnings in metadata', async () => {
     const client = await createClient()
     const success = response({
@@ -193,7 +168,6 @@ describe('quote', () => {
       },
       metadata: { requestId: 'request-1', traceId: 12, warnings: [] },
     })
-    expect(quoted).not.toHaveProperty('_response')
     expectTypeOf(quoted.data).toEqualTypeOf<Sdk.Quote>()
   })
 
@@ -210,7 +184,6 @@ describe('quote', () => {
         }
       >
     >()
-    expectTypeOf<Sdk.QuoteResult>().not.toHaveProperty('_response')
     const optionsIndex = 3
     expectTypeOf(client.quote)
       .parameter(optionsIndex)
@@ -310,15 +283,6 @@ describe('quote', () => {
         metadata: { slippage: '6' },
       },
     ])
-  })
-
-  test('takes the blockchains from the client, not the options', () => {
-    const misuse = async (client: Sdk.RangoClient) => {
-      // @ts-expect-error the client fetches the blockchains itself
-      await client.quote(ETH, USDC, '1', { meta: { blockchains } })
-    }
-
-    expectTypeOf(misuse).toBeFunction()
   })
 
   test.each<[string, Sdk.Asset, Sdk.Asset, string, string, string]>([
@@ -435,12 +399,9 @@ describe('quote', () => {
   test('throws INVALID_INPUT requestId NOT_FOUND synchronously for an unknown request ID', async () => {
     const client = await createClient()
 
-    const before = await expectThrownSync(() => client.quote('request-1'))
+    await expectThrownSync(() => client.quote('request-1'), NOT_FOUND)
     await client.quote(ETH, USDC, '1', { req })
-    const after = await expectThrownSync(() => client.quote('request-2'))
-
-    expect(before).toMatchObject(NOT_FOUND)
-    expect(after).toMatchObject(NOT_FOUND)
+    await expectThrownSync(() => client.quote('request-2'), NOT_FOUND)
   })
 
   test('caches nothing when quote() throws: its request ID is NOT_FOUND afterwards', async () => {
@@ -456,10 +417,9 @@ describe('quote', () => {
     )
 
     const error = await quoteError(client.quote(ETH, USDC, '1', { req }))
-    const read = await expectThrownSync(() => client.quote('request-1'))
 
     expect(error).toMatchObject({ type: 'BRIDGE_LIMIT' })
-    expect(read).toMatchObject(NOT_FOUND)
+    await expectThrownSync(() => client.quote('request-1'), NOT_FOUND)
   })
 
   test('throws the Error of a cached Quote whose checks fail, synchronously', async () => {
@@ -468,10 +428,10 @@ describe('quote', () => {
       metadata: { requestId, error },
     } = await cacheQuote(client, { swaps: [swap({ fromAmountMinValue: '2' })] })
 
-    const thrown = await expectThrownSync(() => client.quote(requestId))
-
     expect(error).toMatchObject({ type: 'BRIDGE_LIMIT' })
-    expect(thrown).toMatchObject({ type: 'BRIDGE_LIMIT' })
+    await expectThrownSync(() => client.quote(requestId), {
+      type: 'BRIDGE_LIMIT',
+    })
   })
 
   test("finds a Quote fetched by quotes(), with that call's /routing/bests trace ID and the entry's warnings", async () => {

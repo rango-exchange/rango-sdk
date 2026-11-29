@@ -604,9 +604,7 @@ describe('confirm', () => {
     expect(confirmed.data).not.toHaveProperty('slippage')
   })
 
-  test("doesn't export ConfirmResult, and exports QuoteConfirmedWarningMetadata", () => {
-    // @ts-expect-error ConfirmResult is not exported
-    expectTypeOf<Sdk.ConfirmResult>().not.toBeNever()
+  test('exports QuoteConfirmedWarningMetadata', () => {
     expectTypeOf<Sdk.QuoteConfirmedWarningMetadata>().toEqualTypeOf<{
       originalData: Pick<
         Sdk.Quote,

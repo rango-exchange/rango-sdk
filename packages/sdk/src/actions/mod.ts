@@ -43,6 +43,8 @@ export type {
   CachedQuote,
   Quote,
   QuoteResult,
+  QuotesOptions,
+  QuotesReq,
   Route,
   RouteResponse,
   SelectedWallet,
@@ -50,10 +52,8 @@ export type {
 } from './quote/mod.js'
 export { fetchQuotes, readQuotes } from './quotes/mod.js'
 export type {
-  CachedRoute,
+  CachedQuotesCall,
   QuoteEntry,
-  QuotesOptions,
-  QuotesReq,
   QuotesResult,
 } from './quotes/mod.js'
 export { resumeExecutions } from './resume/mod.js'

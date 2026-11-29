@@ -1,6 +1,6 @@
 import type {
   CachedQuote,
-  CachedRoute,
+  CachedQuotesCall,
   ExecutionEngine,
   Route,
 } from './actions/mod.js'
@@ -35,7 +35,7 @@ export type CacheSchema = {
   // Quotes by request ID, for the last 100 cached.
   quotes: ReadonlyMap<string, CachedQuote>
   // `quotes()` calls by route ID, for the last 10.
-  routes: ReadonlyMap<string, CachedRoute>
+  routes: ReadonlyMap<string, CachedQuotesCall>
   // The Route of each confirm by request ID, for the last 10 confirms, each dropped once `execute()` stores it.
   confirmed: ReadonlyMap<string, Route>
   // The blockchain list a destination is checked against, fetched on first need and never refetched.

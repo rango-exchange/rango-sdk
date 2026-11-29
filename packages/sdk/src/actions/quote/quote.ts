@@ -1,7 +1,6 @@
-import type { QuoteResult } from './types.js'
+import type { QuoteResult, QuotesOptions } from './types.js'
 import type { Cache } from '../../cache/mod.js'
 import type { CacheSchema, ClientState } from '../../types.js'
-import type { QuotesOptions } from '../quotes/mod.js'
 import type { Asset, BestRouteRequest } from 'rango-sdk'
 
 import { throwRequestError, throwSdkError } from '../../errors/mod.js'
@@ -10,9 +9,10 @@ import {
   cacheQuote,
   checkErrors,
   checkResponse,
+  checkWarnings,
   generateResult,
   getCachedQuote,
-  toCachedQuote,
+  toKeyedQuote,
 } from './helpers.js'
 import { validateSwapRequest } from './utils.js'
 
@@ -35,14 +35,12 @@ export async function fetchQuote(
   validateSwapRequest(request)
   return httpClient
     .getBestRoute(request, { signal: options.signal })
-    .then((response) => {
-      checkResponse(response)
-      const entry = toCachedQuote(response, request.slippage)
-      checkErrors(entry)
-      const result = generateResult(response.requestId, entry)
-      cacheQuote(cache, response.requestId, entry)
-      return result
-    })
+    .then(checkResponse)
+    .then(toKeyedQuote(request.slippage))
+    .then(checkErrors)
+    .then(checkWarnings)
+    .then(cacheQuote(cache))
+    .then(generateResult)
     .catch((cause: unknown) => throwRequestError(cause, options.signal))
 }
 
@@ -55,9 +53,8 @@ export function readQuote(
   requestId: string,
 ): QuoteResult {
   try {
-    const entry = getCachedQuote(cache, requestId)
-    checkErrors(entry)
-    return generateResult(requestId, entry)
+    const entry = { ...getCachedQuote(cache, requestId), requestId }
+    return generateResult(checkWarnings(checkErrors(entry)))
   } catch (cause) {
     return throwSdkError(cause)
   }

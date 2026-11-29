@@ -73,7 +73,7 @@ Entries whose **Quote** the cache has dropped are left out.
 - Throws (from `quotes(routeId)`, synchronously): `INVALID_INPUT` (`routeId`: `NOT_FOUND`) when the route ID isn't cached, or none of its **Quotes** are.
 
 - Throws: `INVALID_INPUT`, `REQUEST_CANCELED`, `NO_RESULT`, `BAD_REQUEST`, `UNAUTHORIZED`, `FORBIDDEN`, `NOT_FOUND`, `TOO_MANY_REQUESTS`, `SERVER_ERROR`, `REQUEST_FAILED`.
-- Warnings per entry: those of `quote()`.
+- Warnings per entry: those of `quote()`; once its **Quote** is confirmed, `quotes(routeId)` shows those of `confirm()`.
 
 ### `confirm()`
 

@@ -1,5 +1,6 @@
 import type {
   ErrorFields,
+  Quote,
   Route,
   RouteResponse,
   SelectedWallets,
@@ -18,7 +19,49 @@ import type {
 
 import BigNumber from 'bignumber.js'
 
-import { SdkError, throwRequestError } from '../../errors/mod.js'
+import {
+  NO_RESULT_MESSAGE,
+  SdkError,
+  throwRequestError,
+} from '../../errors/mod.js'
+
+/*
+ * The whole-response check of a routing response: REQUEST_FAILED for a server error, then NO_RESULT, with the first
+ * diagnosis message when there is one, for a missing `result`. Returns the result.
+ */
+export function checkRoutingResult<T>(
+  response: { error?: string | null; diagnosisMessages?: string[] | null },
+  result: T | null | undefined,
+): T {
+  if (response.error) {
+    throw new SdkError('REQUEST_FAILED', response.error, { cause: response })
+  }
+  if (result === null || result === undefined) {
+    const diagnosisMessage = response.diagnosisMessages?.[0]
+    throw new SdkError('NO_RESULT', NO_RESULT_MESSAGE, {
+      metadata: diagnosisMessage === undefined ? {} : { diagnosisMessage },
+    })
+  }
+  return result
+}
+
+// A server result as a Quote: the requested amount and assets, the result's type and swaps, and the slippage.
+export function toQuote(
+  request: Pick<Quote, 'requestAmount' | 'from' | 'to'>,
+  result: Pick<Quote, 'resultType' | 'swaps'>,
+  validationStatus: Quote['validationStatus'],
+  slippage: string | undefined,
+): Quote {
+  return {
+    requestAmount: request.requestAmount,
+    from: request.from,
+    to: request.to,
+    resultType: result.resultType,
+    swaps: result.swaps,
+    validationStatus,
+    ...(slippage === undefined ? {} : { slippage }),
+  }
+}
 
 // Compares by blockchain, symbol and address; a missing and a null address are equal.
 export function isSameAsset(a: Asset, b: Asset): boolean {

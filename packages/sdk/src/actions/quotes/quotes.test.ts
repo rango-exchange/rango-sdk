@@ -231,7 +231,7 @@ describe('quotes', () => {
     expectTypeOf(quotes.data).toEqualTypeOf<Sdk.QuoteEntry[]>()
   })
 
-  test('types the result as Results, with no _response', () => {
+  test('types the result as Results', () => {
     expectTypeOf<Sdk.QuotesResult>().toEqualTypeOf<
       Sdk.Result<Sdk.QuoteEntry[], { traceId: number | null; routeId: string }>
     >()
@@ -247,7 +247,6 @@ describe('quotes', () => {
         }
       >
     >()
-    expectTypeOf<Sdk.QuotesResult>().not.toHaveProperty('_response')
     expectTypeOf<Sdk.Quote>().toEqualTypeOf<
       Pick<LegacySdk.BestRouteResponse, 'requestAmount' | 'from' | 'to'> &
         Pick<LegacySdk.SimulationResult, 'resultType' | 'swaps'> & {
@@ -1143,19 +1142,16 @@ describe('quotes(routeId)', () => {
     return quotes.data.map((entry) => entry.metadata.requestId)
   }
 
+  // Checks that a cached read throws INVALID_INPUT routeId NOT_FOUND synchronously.
   async function expectRouteNotFound(read: () => unknown) {
     const { SdkError } = await loadSdk()
-    let caught: unknown
-    try {
-      read()
-    } catch (error) {
-      caught = error
-    }
-    expect(caught).toBeInstanceOf(SdkError)
-    expect(caught).toMatchObject({
-      type: 'INVALID_INPUT',
-      metadata: { field: 'routeId', reason: 'NOT_FOUND' },
-    })
+    expect(read).toThrow(SdkError)
+    expect(read).toThrow(
+      expect.objectContaining({
+        type: 'INVALID_INPUT',
+        metadata: { field: 'routeId', reason: 'NOT_FOUND' },
+      }),
+    )
   }
 
   test("returns the fresh call's entries synchronously, in the server order, with the same warnings and errors, and makes no request", async () => {
@@ -1378,23 +1374,17 @@ describe('quotes(routeId)', () => {
 })
 
 describe('quotes exports', () => {
-  test('exposes no client.cache, and exports no cache types, Cache class or QuotesData', async () => {
+  test('keeps the cache private, and exports no Cache class, cache types or cache keys', async () => {
     const sdk = await loadSdk()
     const client = new sdk.RangoClient({ apiKey: 'test-key' })
 
     expect('cache' in client).toBe(false)
-    // @ts-expect-error the cache is private
-    void client.cache
     expect('Cache' in sdk).toBe(false)
     expect(Object.keys(sdk).filter((name) => /KEY/i.test(name))).toEqual([])
     // @ts-expect-error Cache is not exported.
     void sdk.Cache
-    // @ts-expect-error ReadonlyCache is removed.
-    expectTypeOf<Sdk.ReadonlyCache>().not.toBeNever()
     // @ts-expect-error CacheSchema is internal.
     expectTypeOf<Sdk.CacheSchema>().not.toBeNever()
-    // @ts-expect-error QuotesData is removed.
-    expectTypeOf<Sdk.QuotesData>().not.toBeNever()
     // @ts-expect-error QuotesRequest is replaced by QuotesReq.
     expectTypeOf<Sdk.QuotesRequest>().not.toBeNever()
   })

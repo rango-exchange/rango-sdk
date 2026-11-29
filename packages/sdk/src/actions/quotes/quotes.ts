@@ -1,18 +1,19 @@
-import type { QuotesOptions, QuotesResult } from './types.js'
+import type { QuotesResult } from './types.js'
 import type { Cache } from '../../cache/mod.js'
 import type { CacheSchema, ClientState } from '../../types.js'
-import type { CachedQuote } from '../quote/mod.js'
+import type { QuotesOptions } from '../quote/mod.js'
 import type { Asset, MultiRouteRequest } from 'rango-sdk'
 
-import { SdkError, throwRequestError, throwSdkError } from '../../errors/mod.js'
+import { throwRequestError, throwSdkError } from '../../errors/mod.js'
 import { validateSwapRequest } from '../quote/mod.js'
 
 import {
   cacheQuotes,
+  checkEntries,
   checkResponse,
   generateResult,
-  toCachedQuotes,
-  toCachedRoute,
+  getCachedQuotesCall,
+  toQuotesCall,
 } from './helpers.js'
 
 export async function fetchQuotes(
@@ -27,14 +28,11 @@ export async function fetchQuotes(
   validateSwapRequest(request)
   return httpClient
     .getAllRoutes(request, { signal: options.signal })
-    .then((response) => {
-      checkResponse(response)
-      const route = toCachedRoute(response)
-      const quotes = toCachedQuotes(response, request.slippage)
-      const result = generateResult(response.routeId, route, quotes)
-      cacheQuotes(cache, response.routeId, route, quotes)
-      return result
-    })
+    .then(checkResponse)
+    .then(toQuotesCall(request.slippage))
+    .then(checkEntries)
+    .then(cacheQuotes(cache))
+    .then(generateResult)
     .catch((cause: unknown) => throwRequestError(cause, options.signal))
 }
 
@@ -48,22 +46,7 @@ export function readQuotes(
   routeId: string,
 ): QuotesResult {
   try {
-    const route = cache.get('routes')?.get(routeId)
-    const quotes = new Map<string, CachedQuote>()
-    for (const { requestId } of route?.quotes ?? []) {
-      const cached = cache.get('quotes')?.get(requestId)
-      if (cached !== undefined) {
-        quotes.set(requestId, structuredClone(cached))
-      }
-    }
-    if (route === undefined || quotes.size === 0) {
-      throw new SdkError(
-        'INVALID_INPUT',
-        "`routeId` isn't in the client's cache: pass the route ID of one of the last 10 `quotes()` calls this client made.",
-        { metadata: { field: 'routeId', reason: 'NOT_FOUND' } },
-      )
-    }
-    return generateResult(routeId, structuredClone(route), quotes)
+    return generateResult(checkEntries(getCachedQuotesCall(cache, routeId)))
   } catch (cause) {
     return throwSdkError(cause)
   }

@@ -1,11 +1,9 @@
 export {
   cacheQuote,
   checkErrors,
-  checkResponse,
   checkWarnings,
   generateResult,
   getCachedQuote,
-  toCachedQuote,
 } from './helpers.js'
 export { MAX_CACHED_QUOTES } from './constants.js'
 export { fetchQuote, readQuote } from './quote.js'
@@ -13,8 +11,11 @@ export type {
   CachedQuote,
   CheckedResponse,
   ErrorFields,
+  KeyedQuote,
   QuoteResult,
   Quote,
+  QuotesOptions,
+  QuotesReq,
   Route,
   RouteResponse,
   SelectedWallet,
@@ -22,10 +23,12 @@ export type {
 } from './types.js'
 export {
   buildSelectedWalletAddresses,
+  checkRoutingResult,
   getBlockchainsAndValidateDestination,
   loadBlockchains,
   omitErrorFields,
   omitRouteErrorFields,
+  toQuote,
   toRoute,
   validateSwapRequest,
 } from './utils.js'
@@ -36,4 +39,4 @@ export {
   getUsdInputFrom,
   getUsdOutputFrom,
 } from './warnings.js'
-export type { PricedRoute } from './warnings.js'
+export type { PricedQuote } from './warnings.js'

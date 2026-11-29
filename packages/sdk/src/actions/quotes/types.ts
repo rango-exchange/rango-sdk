@@ -1,16 +1,8 @@
 import type { SdkError } from '../../errors/mod.js'
 import type { Result } from '../../types.js'
 import type { SdkWarning } from '../../warnings/mod.js'
-import type { Quote } from '../quote/mod.js'
-import type { MultiRouteRequest, MultiRouteSimulationResult } from 'rango-sdk'
-
-// `from`, `to` and `amount` are `quotes()` arguments, so they can't be given twice.
-export type QuotesReq = Omit<MultiRouteRequest, 'from' | 'to' | 'amount'>
-
-export type QuotesOptions = {
-  req?: QuotesReq
-  signal?: AbortSignal
-}
+import type { CachedQuote, Quote } from '../quote/mod.js'
+import type { MultiRouteSimulationResult } from 'rango-sdk'
 
 /** One `quotes()` entry: its Quote, and its request ID, Warnings, any Error, and the server's scores and tags. */
 export type QuoteEntry = Result<
@@ -30,8 +22,24 @@ export type QuotesResult = Result<
   { traceId: number | null; routeId: string }
 >
 
-// What the `routes` slot keeps for one `quotes()` call: its trace ID, and each entry's IDs and labels in server order.
-export type CachedRoute = {
+// What the `routes` slot keeps of one entry: its request ID, and the server's scores and tags.
+export type CachedEntry = Pick<
+  MultiRouteSimulationResult,
+  'requestId' | 'scores' | 'tags'
+>
+
+// What the `routes` slot keeps for one `quotes()` call, by its Route ID: its trace ID, and its entries in server order.
+export type CachedQuotesCall = {
   traceId: number | null
-  quotes: Pick<MultiRouteSimulationResult, 'requestId' | 'scores' | 'tags'>[]
+  entries: CachedEntry[]
 }
+
+// One `quotes()` call on its way through the pipeline: its Route ID, its `routes` value and its Quotes by request ID.
+export type QuotesCall = {
+  routeId: string
+  call: CachedQuotesCall
+  quotes: ReadonlyMap<string, CachedQuote>
+}
+
+// A `quotes()` call whose entries went through the per-quote checks.
+export type CheckedQuotesCall = QuotesCall & { checked: QuoteEntry[] }

@@ -86,13 +86,10 @@ export class RangoClient {
    * @param requestId - The `metadata.requestId` of a `quote()` result or a `quotes()` entry.
    * @returns `data`: the Quote. `metadata`: its `requestId`, the `traceId` of the request that fetched it, and its
    * `warnings`.
-   * @throws {@link SdkError} synchronously: `INVALID_INPUT` with `{ field: 'requestId', reason: 'NOT_FOUND' }` when
-   * the request ID isn't cached, or the Error of a Quote whose checks fail.
+   * @throws {@link SdkError} Synchronously, when the request ID isn't cached or the cached Quote fails its checks.
    * @example
    * ```ts
-   * const { metadata } = await client.quote(from, to, '1')
-   * // Later, without a request:
-   * const { data: quote, metadata: { warnings } } = client.quote(metadata.requestId)
+   * const again = client.quote(metadata.requestId) // the same QuoteResult
    * ```
    * @see https://github.com/rango-exchange/rango-sdk/blob/main/packages/sdk/README.md#quote
    */
@@ -100,25 +97,17 @@ export class RangoClient {
   /**
    * The best Quote for a swap, without a wallet.
    *
-   * It takes the same arguments as `quotes()`. It doesn't check balances: `INSUFFICIENT_BALANCE` appears only on a
-   * confirmed Quote. A successful call caches its Quote by request ID, for `confirm()` and `quote(requestId)`.
+   * It takes the same arguments as `quotes()`. It doesn't check balances; `confirm()` does. A successful call caches
+   * its Quote by request ID, for `confirm()` and `quote(requestId)`.
    *
    * @returns `data`: the Quote. `metadata`: its `requestId`, the `/routing/best` `traceId` and the `warnings` that
    * apply.
    * @throws {@link SdkError}
    * @example
    * ```ts
-   * const { data: quote, metadata } = await client.quote(
-   *   { blockchain: 'ETH', symbol: 'ETH', address: null },
-   *   {
-   *     blockchain: 'BSC',
-   *     symbol: 'USDC',
-   *     address: '0x8ac76a51cc950d9822d68b83fe1ad97b32cd580d',
-   *   },
-   *   '1',
-   *   { req: { slippage: '1' } },
-   * )
-   * const { requestId, warnings } = metadata
+   * const { data: quote, metadata } = await client.quote(from, to, '1', {
+   *   req: { slippage: '1' },
+   * })
    * ```
    * @see https://github.com/rango-exchange/rango-sdk/blob/main/packages/sdk/README.md#quote
    */
@@ -148,13 +137,10 @@ export class RangoClient {
    * @param routeId - The `metadata.routeId` of a result one of this client's `quotes()` calls returned.
    * @returns `data`: one entry per cached Quote, in the server's order. `metadata`: the route ID and the
    * `/routing/bests` trace ID.
-   * @throws {@link SdkError} synchronously: `INVALID_INPUT` with `{ field: 'routeId', reason: 'NOT_FOUND' }` when the
-   * route ID isn't cached, or none of its Quotes are.
+   * @throws {@link SdkError} Synchronously, when the route ID isn't cached or none of its Quotes are.
    * @example
    * ```ts
-   * const { metadata } = await client.quotes(from, to, '1')
-   * // Later, without a request:
-   * const { data: entries } = client.quotes(metadata.routeId)
+   * const again = client.quotes(metadata.routeId) // the same QuotesResult
    * ```
    * @see https://github.com/rango-exchange/rango-sdk/blob/main/packages/sdk/README.md#quotes
    */
@@ -170,7 +156,7 @@ export class RangoClient {
    * @throws {@link SdkError}
    * @example
    * ```ts
-   * const { data: entries, metadata } = await client.quotes(
+   * const { data, metadata } = await client.quotes(
    *   { blockchain: 'ETH', symbol: 'ETH', address: null },
    *   {
    *     blockchain: 'BSC',
@@ -180,7 +166,6 @@ export class RangoClient {
    *   '1',
    *   { req: { slippage: '1' } },
    * )
-   * const usable = entries.filter((entry) => !entry.metadata.error)
    * ```
    * @see https://github.com/rango-exchange/rango-sdk/blob/main/packages/sdk/README.md#quotes
    */
@@ -212,19 +197,19 @@ export class RangoClient {
    * @param requestId - The `metadata.requestId` of a `quote()` result or a `quotes()` entry. The client keeps the
    * last 100 Quotes.
    * @returns `data`: the confirmed Quote. `metadata`: its `requestId`, the confirm's `traceId` and the `warnings`
-   * that apply, ending with `QUOTE_CONFIRMED`, whose `originalData` holds the first fetch's values.
+   * that apply, the last of which holds the first fetch's values as the Quote's original data.
    * @throws {@link SdkError}
    * @example
    * ```ts
-   * const chosen = entries.find((entry) => !entry.metadata.error)
+   * const chosen = data.find((entry) => !entry.metadata.error)
    * const selectedWallets = {
    *   ETH: { address: '0x...', walletId: 'metamask' },
    *   BSC: { address: '0x...', walletId: 'metamask' },
    * }
-   * const { data: quote, metadata: { requestId, warnings } } = await client.confirm(
-   *   chosen.metadata.requestId,
-   *   selectedWallets,
-   * )
+   * const {
+   *   data: quote,
+   *   metadata: { requestId, warnings },
+   * } = await client.confirm(chosen.metadata.requestId, selectedWallets)
    * ```
    * @see https://github.com/rango-exchange/rango-sdk/blob/main/packages/sdk/README.md#confirm
    */

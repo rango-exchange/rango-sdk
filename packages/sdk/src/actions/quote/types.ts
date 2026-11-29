@@ -6,8 +6,17 @@ import type {
 import type {
   BestRouteResponse,
   BlockchainValidationStatus,
+  MultiRouteRequest,
   SimulationResult,
 } from 'rango-sdk'
+
+// `from`, `to` and `amount` are `quote()` and `quotes()` arguments, so they can't be given twice.
+export type QuotesReq = Omit<MultiRouteRequest, 'from' | 'to' | 'amount'>
+
+export type QuotesOptions = {
+  req?: QuotesReq
+  signal?: AbortSignal
+}
 
 /** A blockchain's selected wallet: its address, and the ID of the wallet that holds it, such as `metamask`. */
 export type SelectedWallet = { address: string; walletId: string }
@@ -59,3 +68,9 @@ export type CachedQuote = Result<
     originalData?: QuoteConfirmedWarningMetadata['originalData']
   }
 >
+
+// A cached Quote on its way through a method's pipeline, with the request ID it is cached under.
+export type KeyedQuote = CachedQuote & { requestId: string }
+
+// A keyed Quote whose per-quote checks passed, with its Warnings.
+export type WarnedQuote = KeyedQuote & { warnings: SdkWarning[] }

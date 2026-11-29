@@ -71,7 +71,7 @@ export async function createExecution(
     })
     .catch((cause: unknown) => throwSdkError(cause))
 
-  // A new map, so a slot the app read earlier keeps the entry.
+  // A new map, as every cache write makes: a stored slot is never changed in place.
   const confirmedWithoutThisRequest = new Map(state.cache.get('confirmed'))
   confirmedWithoutThisRequest.delete(requestId)
   state.cache.set('confirmed', confirmedWithoutThisRequest)

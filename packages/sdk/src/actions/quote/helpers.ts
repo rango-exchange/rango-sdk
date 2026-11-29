@@ -1,13 +1,14 @@
 import type {
   CachedQuote,
   CheckedResponse,
+  KeyedQuote,
   Quote,
   QuoteResult,
+  WarnedQuote,
 } from './types.js'
-import type { PricedRoute } from './warnings.js'
+import type { PricedQuote } from './warnings.js'
 import type { Cache } from '../../cache/mod.js'
 import type { CacheSchema } from '../../types.js'
-import type { SdkWarning } from '../../warnings/mod.js'
 import type { BestRouteResponse } from 'rango-sdk'
 
 import { withNewest } from '../../cache/mod.js'
@@ -15,7 +16,7 @@ import { NO_RESULT_MESSAGE, SdkError } from '../../errors/mod.js'
 import { createWarning } from '../../warnings/mod.js'
 
 import { MAX_CACHED_QUOTES } from './constants.js'
-import { validateSwaps } from './utils.js'
+import { checkRoutingResult, toQuote, validateSwaps } from './utils.js'
 import {
   getBalanceWarnings,
   getOutputChangeWarnings,
@@ -39,80 +40,65 @@ export function getCachedQuote(
 }
 
 // The whole-response check: REQUEST_FAILED for a server error, NO_RESULT with the first diagnosis message for no result.
-export function checkResponse<
-  T extends Pick<BestRouteResponse, 'result' | 'diagnosisMessages'> &
-    Partial<Pick<BestRouteResponse, 'error'>>,
->(response: T): asserts response is T & Pick<CheckedResponse, 'result'> {
-  if (response.error) {
-    throw new SdkError('REQUEST_FAILED', response.error, { cause: response })
-  }
-  if (!response.result) {
-    const diagnosisMessage = response.diagnosisMessages?.[0]
-    throw new SdkError('NO_RESULT', NO_RESULT_MESSAGE, {
-      metadata: diagnosisMessage === undefined ? {} : { diagnosisMessage },
-    })
-  }
+export function checkResponse(response: BestRouteResponse): CheckedResponse {
+  return { ...response, result: checkRoutingResult(response, response.result) }
 }
 
 /*
- * A checked best-route response as the shape the per-quote checks run on. `validationStatus` is `[]`: `quote()` sends
- * no wallets, so only a confirm checks balances.
+ * A checked best-route response as the Quote the per-quote checks run on, keyed by its request ID. `validationStatus`
+ * is `[]`: `quote()` sends no wallets, so only a confirm checks balances.
  */
-export function toCachedQuote(
-  response: CheckedResponse,
-  slippage: string | undefined,
-): CachedQuote {
-  return {
-    data: {
-      requestAmount: response.requestAmount,
-      from: response.from,
-      to: response.to,
-      resultType: response.result.resultType,
-      swaps: response.result.swaps,
-      validationStatus: [],
-      ...(slippage === undefined ? {} : { slippage }),
-    },
+export function toKeyedQuote(slippage: string | undefined) {
+  return (response: CheckedResponse): KeyedQuote => ({
+    requestId: response.requestId,
+    data: toQuote(response, response.result, [], slippage),
     metadata: { traceId: response.traceId },
-  }
+  })
 }
 
 // The per-quote Errors: NO_RESULT, with no diagnosis message, for no swaps; then the swap checks.
-export function checkErrors(entry: CachedQuote): void {
+export function checkErrors<T extends CachedQuote>(entry: T): T {
   const { swaps } = entry.data
   if (swaps.length === 0) {
     throw new SdkError('NO_RESULT', NO_RESULT_MESSAGE, { metadata: {} })
   }
   validateSwaps(swaps)
+  return entry
 }
 
 /*
  * The per-quote Warnings: the price, slippage, fee and duration Warnings, then INSUFFICIENT_BALANCE, then, for a
  * confirmed entry (one with original data), EXCESSIVE_OUTPUT_AMOUNT_CHANGE and QUOTE_CONFIRMED.
  */
-export function checkWarnings(entry: CachedQuote): SdkWarning[] {
+export function checkWarnings<T extends CachedQuote>(
+  entry: T,
+): T & Pick<WarnedQuote, 'warnings'> {
   const { data, metadata } = entry
-  const priced = toPricedRoute(data)
-  return [
-    ...getQuoteWarnings(priced, data.slippage),
-    ...getBalanceWarnings(data.validationStatus),
-    ...(metadata.originalData === undefined
-      ? []
-      : [
-          ...getOutputChangeWarnings(
-            toPricedRoute(metadata.originalData),
-            priced,
-          ),
-          createWarning('QUOTE_CONFIRMED', {
-            originalData: metadata.originalData,
-          }),
-        ]),
-  ]
+  const priced = toPricedQuote(data)
+  return {
+    ...entry,
+    warnings: [
+      ...getQuoteWarnings(priced, data.slippage),
+      ...getBalanceWarnings(data.validationStatus),
+      ...(metadata.originalData === undefined
+        ? []
+        : [
+            ...getOutputChangeWarnings(
+              toPricedQuote(metadata.originalData),
+              priced,
+            ),
+            createWarning('QUOTE_CONFIRMED', {
+              originalData: metadata.originalData,
+            }),
+          ]),
+    ],
+  }
 }
 
 // The output amount is the last swap's `toAmount`.
-function toPricedRoute(
+function toPricedQuote(
   quote: Pick<Quote, 'requestAmount' | 'swaps'>,
-): PricedRoute {
+): PricedQuote {
   const { requestAmount, swaps } = quote
   return {
     requestAmount,
@@ -121,34 +107,31 @@ function toPricedRoute(
   }
 }
 
-// A cached Quote whose per-quote Errors passed, as a result with its Warnings.
-export function generateResult(
-  requestId: string,
-  entry: CachedQuote,
-): QuoteResult {
-  return {
-    data: entry.data,
-    metadata: {
-      requestId,
-      traceId: entry.metadata.traceId,
-      warnings: checkWarnings(entry),
-    },
+// Writes a clone of the Quote to `quotes`, under its request ID, and passes it on unchanged.
+export function cacheQuote(cache: Cache<CacheSchema>) {
+  return <T extends KeyedQuote>(entry: T): T => {
+    const cached: CachedQuote = { data: entry.data, metadata: entry.metadata }
+    cache.set(
+      'quotes',
+      withNewest(
+        cache.get('quotes'),
+        entry.requestId,
+        structuredClone(cached),
+        MAX_CACHED_QUOTES,
+      ),
+    )
+    return entry
   }
 }
 
-// Writes a clone of the Quote to `quotes`, under its request ID.
-export function cacheQuote(
-  cache: Cache<CacheSchema>,
-  requestId: string,
-  entry: CachedQuote,
-): void {
-  cache.set(
-    'quotes',
-    withNewest(
-      cache.get('quotes'),
-      requestId,
-      structuredClone(entry),
-      MAX_CACHED_QUOTES,
-    ),
-  )
+// A Quote whose per-quote checks passed, as a result with its Warnings.
+export function generateResult(entry: WarnedQuote): QuoteResult {
+  return {
+    data: entry.data,
+    metadata: {
+      requestId: entry.requestId,
+      traceId: entry.metadata.traceId,
+      warnings: entry.warnings,
+    },
+  }
 }
