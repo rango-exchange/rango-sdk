@@ -3,6 +3,7 @@ import 'fake-indexeddb/auto'
 
 import type { AllowanceParams, EvmActions } from '@hub3js/evm'
 import type * as Sdk from '@rango-dev/sdk'
+import type * as LegacySdk from 'rango-sdk'
 import type { GenericSigner, mainAPI, SignerFactory } from 'rango-types'
 import type { TransactionReceipt } from 'viem'
 
@@ -25,6 +26,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import {
   advance,
   BSC_ASSET,
+  buildExpectedRoute,
   chain,
   confirmQuote,
   createExecutionClient,
@@ -274,7 +276,7 @@ function buildProvider(wallet: Wallet) {
 
 async function createAdapterClient(
   wallet: Wallet,
-  chains?: readonly Sdk.BlockchainMeta[],
+  chains?: readonly LegacySdk.BlockchainMeta[],
 ) {
   return createExecutionClient(
     {
@@ -417,6 +419,7 @@ describe('hub3EvmAdapter', () => {
 
     const view = await historyOf(client)
     expect(view?._queue.status).toBe('SUCCESS')
+    expect(view?._storage.data).toEqual(buildExpectedRoute())
     expect(signAndSendTx.mock.calls).toEqual([[evmTx(), '0xfrom', '0x1']])
     expect(wallet.connects).toEqual([])
     expect(httpClient.checkStatus).toHaveBeenCalledWith(

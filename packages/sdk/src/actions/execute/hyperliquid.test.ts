@@ -6,7 +6,7 @@ import type {
   HyperliquidTx,
   Namespaces,
 } from '../../../tests/support.js'
-import type * as Sdk from '../../mod.js'
+import type * as LegacySdk from 'rango-sdk'
 
 import { IDBFactory } from 'fake-indexeddb'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
@@ -120,7 +120,7 @@ function hyperliquidWallet(
 async function start(
   port: ReturnType<typeof recordingNamespaces>,
   tx: HyperliquidTx = hyperliquidTx(),
-  blockchains: readonly Sdk.BlockchainMeta[] = chains,
+  blockchains: readonly LegacySdk.BlockchainMeta[] = chains,
 ) {
   httpClient.createTransaction.mockResolvedValue(createTxResponse(tx))
   const execution = await createExecutionClient(

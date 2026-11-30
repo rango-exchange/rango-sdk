@@ -7,7 +7,7 @@ import type {
   XrplTrustline,
   XrplTx,
 } from '../../../tests/support.js'
-import type * as Sdk from '../../mod.js'
+import type * as LegacySdk from 'rango-sdk'
 
 import { IDBFactory } from 'fake-indexeddb'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
@@ -53,7 +53,7 @@ let factory = new IDBFactory()
 async function start(
   port: ReturnType<typeof recordingNamespaces>,
   prerequisites: XrplTrustline[] = [],
-  blockchains: readonly Sdk.BlockchainMeta[] = chains,
+  blockchains: readonly LegacySdk.BlockchainMeta[] = chains,
 ) {
   httpClient.createTransaction.mockResolvedValue(
     createTxResponse(xrplTx({ prerequisites })),

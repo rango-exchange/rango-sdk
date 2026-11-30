@@ -70,7 +70,7 @@ type TxOf<T extends LegacySdk.TransactionType> = Extract<
 >
 
 // A Blockchain list entry for `name`, with no chain ID: the SDK picks the namespace by the transaction's type, not this.
-function chainOf(name: string): Sdk.BlockchainMeta {
+function chainOf(name: string): LegacySdk.BlockchainMeta {
   return chain(name, [])
 }
 
@@ -155,7 +155,7 @@ async function start(client: Sdk.RangoClient, tx: LegacySdk.Transaction) {
  */
 async function connectingClient(
   wallets: () => Partial<Sdk.WalletByNamespace>,
-  blockchains: readonly Sdk.BlockchainMeta[] = chains,
+  blockchains: readonly LegacySdk.BlockchainMeta[] = chains,
 ) {
   const { RangoClient } = await loadSdk()
   httpClient.getBlockchains.mockResolvedValue([...blockchains])

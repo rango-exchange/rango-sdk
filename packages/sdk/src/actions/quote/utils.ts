@@ -1,6 +1,6 @@
 import type {
   ErrorFields,
-  QuoteShape,
+  Quote,
   Route,
   RouteResponse,
   SelectedWallets,
@@ -43,8 +43,8 @@ export function checkRoutingResult<T>(
 
 export function toQuote(
   requestAmount: string,
-  result: Pick<QuoteShape, 'resultType' | 'swaps'>,
-): QuoteShape {
+  result: Pick<Quote, 'resultType' | 'swaps'>,
+): Quote {
   return {
     requestAmount,
     resultType: result.resultType,
