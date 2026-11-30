@@ -38,6 +38,16 @@ export type BridgeLimitMetadata = {
   exclusive: boolean
 }
 
+export type UnknownSlippageMetadata = {
+  /**
+   * The zero-based index of the first checked swap whose `recommendedSlippage.error` is set.
+   * - On a `quotes()` entry, it's an index in the entry's `data.swaps`.
+   * - Thrown by `quote()` or `confirm()`, it's an index in the new response's swaps, which aren't
+   *   returned. After a `confirm()`, they can differ from the cached Quote's swaps.
+   */
+  swapIndex: number
+}
+
 /**
  * The input field that fails a check, and why. `quote()` and `quotes()` check `to` (`SAME_ASSET` as `from`) and
  * `amount` (`NOT_A_NUMBER` or `NOT_POSITIVE`). `quote()` and `confirm()` check a set `destination`
@@ -66,6 +76,6 @@ export type SdkErrorMetadata = {
   SERVER_ERROR: undefined
   INVALID_INPUT: InvalidInputMetadata
   BRIDGE_LIMIT: BridgeLimitMetadata
-  UNKNOWN_SLIPPAGE: undefined
+  UNKNOWN_SLIPPAGE: UnknownSlippageMetadata
   CLIENT_PAUSED: undefined
 }

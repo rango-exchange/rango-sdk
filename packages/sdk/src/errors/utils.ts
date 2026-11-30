@@ -6,7 +6,11 @@ import {
 } from './constants.js'
 import { SdkError } from './implementation.js'
 
-type HttpErrorType =
+/**
+ * The types a rejected request can get from its HTTP status. `REQUEST_FAILED` is for any other status, or none, and
+ * is also used where no HTTP request was made. An aborted request is `REQUEST_CANCELED`, which isn't one of these.
+ */
+export type HttpErrorType =
   | (typeof HTTP_STATUS_ERROR_TYPES)[keyof typeof HTTP_STATUS_ERROR_TYPES]
   | 'SERVER_ERROR'
   | 'REQUEST_FAILED'
