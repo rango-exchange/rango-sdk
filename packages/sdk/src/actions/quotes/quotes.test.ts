@@ -365,7 +365,9 @@ describe('quotes', () => {
     expect(quotes[2]?.error).toMatchObject({
       type: 'UNKNOWN_SLIPPAGE',
     })
-    expect(quotes[2]?.error).not.toHaveProperty('metadata')
+    expect(quotes[2]?.error).toHaveProperty('metadata', {
+      swapIndex: 0,
+    })
     // The flagged entry keeps its warnings next to the error.
     expect(quotes[2]?.warnings).toEqual([
       {
@@ -989,6 +991,10 @@ describe('quotes', () => {
         expectTypeOf(error.metadata).toEqualTypeOf<Sdk.InvalidInputMetadata>()
       } else if (error.type === 'BRIDGE_LIMIT') {
         expectTypeOf(error.metadata).toEqualTypeOf<Sdk.BridgeLimitMetadata>()
+      } else if (error.type === 'UNKNOWN_SLIPPAGE') {
+        expectTypeOf(
+          error.metadata,
+        ).toEqualTypeOf<Sdk.UnknownSlippageMetadata>()
       } else {
         expectTypeOf(error.type).toEqualTypeOf<
           | 'REQUEST_CANCELED'
@@ -998,7 +1004,6 @@ describe('quotes', () => {
           | 'NOT_FOUND'
           | 'TOO_MANY_REQUESTS'
           | 'SERVER_ERROR'
-          | 'UNKNOWN_SLIPPAGE'
           | 'CLIENT_PAUSED'
         >()
         expectTypeOf(error.metadata).toEqualTypeOf<undefined>()
@@ -1023,10 +1028,15 @@ describe('quotes', () => {
     expect(error).toHaveProperty('name', 'SdkError')
   })
 
-  test("types an entry's error as an optional SdkError", () => {
+  test("types an entry's error as an optional AnySdkError", () => {
     expectTypeOf<Sdk.QuoteEntry['error']>().toEqualTypeOf<
-      Sdk.SdkError | undefined
+      Sdk.AnySdkError | undefined
     >()
+    // Checking `type` narrows `metadata`, with no `instanceof`.
+    expectTypeOf((entry: Sdk.QuoteEntry) => {
+      const { error } = entry
+      return error?.type === 'UNKNOWN_SLIPPAGE' ? error.metadata : null
+    }).returns.toEqualTypeOf<Sdk.UnknownSlippageMetadata | null>()
     expectTypeOf<{
       data: Sdk.Quote
       warnings: Sdk.SdkWarning[]
