@@ -122,7 +122,7 @@ A successful call caches the **Quote** by its request ID, for `confirm()`; see [
 const again = client.quote(metadata.requestId) // the same QuoteResult
 ```
 
-It runs the same checks as a fresh call.
+It runs the same checks as a fresh call. Once the **Quote** is confirmed, its warnings are those of `confirm()`.
 
 - Throws (from `quote(requestId)`, synchronously): `INVALID_INPUT` (`requestId`: `NOT_FOUND`) when the request ID isn't cached; or `NO_RESULT`, `BRIDGE_LIMIT` or `UNKNOWN_SLIPPAGE` when the cached **Quote** fails its checks.
 - Throws: `INVALID_INPUT`, `REQUEST_CANCELED`, `NO_RESULT`, `BAD_REQUEST`, `UNAUTHORIZED`, `FORBIDDEN`, `NOT_FOUND`, `TOO_MANY_REQUESTS`, `SERVER_ERROR`, `REQUEST_FAILED`, `BRIDGE_LIMIT`, `UNKNOWN_SLIPPAGE`.

@@ -82,7 +82,7 @@ export class RangoClient {
    *
    * @param requestId - The `metadata.requestId` of a `quote()` result or a `quotes()` entry.
    * @returns `data`: the Quote. `metadata`: its `requestId`, its `warnings`, and the `traceId` of its fetch or its
-   * latest confirm.
+   * latest successful confirm.
    * @throws {@link SdkError}
    * @example
    * ```ts

@@ -63,7 +63,6 @@ export function toConfirmedQuote(
         to,
         slippage,
         validationStatus: route.validationStatus ?? [],
-        // The first fetch stays the original data, even after a second confirm.
         originalData: originalData ?? quote.data,
       },
       route: toRoute(route, selectedWallets, slippage),
