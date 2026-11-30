@@ -1,4 +1,4 @@
-import type { SdkError } from '../../errors/mod.js'
+import type { AnySdkError } from '../../errors/mod.js'
 import type { Result } from '../../types.js'
 import type { SdkWarning } from '../../warnings/mod.js'
 import type { CachedQuote, Quote } from '../quote/mod.js'
@@ -14,7 +14,7 @@ export type QuoteEntry = Result<
   {
     requestId: string
     warnings: SdkWarning[]
-    error?: SdkError
+    error?: AnySdkError
     scores: MultiRouteSimulationResult['scores']
     tags: MultiRouteSimulationResult['tags']
   }
@@ -47,7 +47,7 @@ export type RouteEntry = {
 }
 
 export type CheckedRouteEntry = RouteEntry & {
-  errors: ReadonlyMap<string, SdkError>
+  errors: ReadonlyMap<string, AnySdkError>
 }
 
 export type WarnedRouteEntry = CheckedRouteEntry & {

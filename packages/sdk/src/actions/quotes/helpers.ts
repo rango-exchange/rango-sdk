@@ -5,6 +5,7 @@ import type {
   WarnedRouteEntry,
 } from './types.js'
 import type { Cache } from '../../cache/mod.js'
+import type { AnySdkError } from '../../errors/mod.js'
 import type { CacheSchema } from '../../types.js'
 import type { SdkWarning } from '../../warnings/mod.js'
 import type { CachedQuote } from '../quote/mod.js'
@@ -84,7 +85,7 @@ export function getCachedRouteEntry(
 }
 
 export function checkQuotesError(value: RouteEntry): CheckedRouteEntry {
-  const errors = new Map<string, SdkError>()
+  const errors = new Map<string, AnySdkError>()
   for (const [requestId, quote] of value.quotes) {
     try {
       checkQuoteError(quote)

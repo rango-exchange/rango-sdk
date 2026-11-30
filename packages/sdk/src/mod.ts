@@ -43,12 +43,15 @@ export type {
 export type { RangoClientConfig } from './configs.js'
 export { SdkError } from './errors/mod.js'
 export type {
+  AnySdkError,
   BridgeLimitMetadata,
+  HttpErrorType,
   InvalidInputMetadata,
   NoResultMetadata,
   SdkErrorMetadata,
   SdkErrorOptions,
   SdkErrorType,
+  UnknownSlippageMetadata,
 } from './errors/mod.js'
 export type { Result } from './types.js'
 export type {

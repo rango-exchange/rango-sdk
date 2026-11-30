@@ -237,7 +237,7 @@ describe('quotes', () => {
         {
           requestId: string
           warnings: Sdk.SdkWarning[]
-          error?: Sdk.SdkError
+          error?: Sdk.AnySdkError
           scores: LegacySdk.MultiRouteSimulationResult['scores']
           tags: LegacySdk.MultiRouteSimulationResult['tags']
         }
@@ -380,7 +380,9 @@ describe('quotes', () => {
     expect(quotes[2]?.metadata.error).toMatchObject({
       type: 'UNKNOWN_SLIPPAGE',
     })
-    expect(quotes[2]?.metadata.error).not.toHaveProperty('metadata')
+    expect(quotes[2]?.metadata.error).toHaveProperty('metadata', {
+      swapIndex: 0,
+    })
     // The flagged entry keeps its warnings next to the error.
     expect(quotes[2]?.metadata.warnings).toEqual([
       {
@@ -1062,6 +1064,10 @@ describe('quotes', () => {
         expectTypeOf(error.metadata).toEqualTypeOf<Sdk.InvalidInputMetadata>()
       } else if (error.type === 'BRIDGE_LIMIT') {
         expectTypeOf(error.metadata).toEqualTypeOf<Sdk.BridgeLimitMetadata>()
+      } else if (error.type === 'UNKNOWN_SLIPPAGE') {
+        expectTypeOf(
+          error.metadata,
+        ).toEqualTypeOf<Sdk.UnknownSlippageMetadata>()
       } else {
         expectTypeOf(error.type).toEqualTypeOf<
           | 'REQUEST_CANCELED'
@@ -1071,7 +1077,6 @@ describe('quotes', () => {
           | 'NOT_FOUND'
           | 'TOO_MANY_REQUESTS'
           | 'SERVER_ERROR'
-          | 'UNKNOWN_SLIPPAGE'
           | 'CLIENT_PAUSED'
         >()
         expectTypeOf(error.metadata).toEqualTypeOf<undefined>()
@@ -1096,10 +1101,15 @@ describe('quotes', () => {
     expect(error).toHaveProperty('name', 'SdkError')
   })
 
-  test("types an entry's error as an optional SdkError", () => {
+  test("types an entry's error as an optional AnySdkError", () => {
     expectTypeOf<Sdk.QuoteEntry['metadata']['error']>().toEqualTypeOf<
-      Sdk.SdkError | undefined
+      Sdk.AnySdkError | undefined
     >()
+    // Checking `type` narrows `metadata`, with no `instanceof`.
+    expectTypeOf((entry: Sdk.QuoteEntry) => {
+      const { error } = entry.metadata
+      return error?.type === 'UNKNOWN_SLIPPAGE' ? error.metadata : null
+    }).returns.toEqualTypeOf<Sdk.UnknownSlippageMetadata | null>()
     expectTypeOf<{
       data: Sdk.Quote
       metadata: {
