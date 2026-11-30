@@ -1,6 +1,6 @@
 import type { AnySdkError } from '../../errors/mod.js'
 import type { SdkWarning } from '../../warnings/mod.js'
-import type { ErrorFields } from '../quote/mod.js'
+import type { CachedQuote, ErrorFields } from '../quote/mod.js'
 import type {
   Asset,
   MultiRouteRequest,
@@ -37,10 +37,16 @@ export type QuotesResult = {
   _response: MultiRouteResponse
 }
 
-// One slot per server result, in the server's order.
-export type CheckedResponse = {
+// The arrays have one slot per server result, in the server's order.
+export type RouteEntry = {
   response: MultiRouteResponse
+  quotes: CachedQuote[]
+}
+
+export type CheckedRouteEntry = RouteEntry & {
   errors: (AnySdkError | undefined)[]
 }
 
-export type WarnedResponse = CheckedResponse & { warnings: SdkWarning[][] }
+export type WarnedRouteEntry = CheckedRouteEntry & {
+  warnings: SdkWarning[][]
+}

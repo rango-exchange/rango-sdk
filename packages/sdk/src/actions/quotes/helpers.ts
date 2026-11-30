@@ -1,72 +1,77 @@
 import type {
-  CheckedResponse,
+  CheckedRouteEntry,
   Quote,
   QuotesResult,
-  WarnedResponse,
+  RouteEntry,
+  WarnedRouteEntry,
 } from './types.js'
 import type { Cache } from '../../cache/mod.js'
 import type { CacheSchema } from '../../types.js'
 import type { MultiRouteResponse } from 'rango-sdk'
 
 import { withNewest } from '../../cache/mod.js'
-import { NO_RESULT_MESSAGE, SdkError } from '../../errors/mod.js'
+import { SdkError } from '../../errors/mod.js'
 import {
-  getQuoteWarnings,
+  checkQuoteError,
+  checkQuoteWarnings,
+  checkRoutingResult,
   omitErrorFields,
-  validateRoute,
+  toQuote,
 } from '../quote/mod.js'
 
 import { MAX_CACHED_ROUTES } from './constants.js'
 
-// Throws for a failure of the whole response, and gives each server result its first error.
-export function checkErrors(response: MultiRouteResponse): CheckedResponse {
-  if (response.error) {
-    throw new SdkError('REQUEST_FAILED', response.error, { cause: response })
-  }
-
-  if (!response.results?.length) {
-    const diagnosisMessage = response.diagnosisMessages?.[0]
-    throw new SdkError('NO_RESULT', NO_RESULT_MESSAGE, {
-      metadata: diagnosisMessage === undefined ? {} : { diagnosisMessage },
-    })
-  }
-
-  return {
+export function checkResponse(
+  response: MultiRouteResponse,
+): MultiRouteResponse {
+  checkRoutingResult(
     response,
-    errors: response.results.map((result) => {
-      try {
-        // The response's diagnosis messages are about the whole request, so a Quote with no swaps gets none.
-        validateRoute({ result })
-        return undefined
-      } catch (error) {
-        if (error instanceof SdkError) {
-          return error
-        }
-        throw error
-      }
-    }),
-  }
+    response.results?.length ? response.results : undefined,
+  )
+  return response
 }
 
-export function checkWarnings(slippage: string | undefined) {
-  return ({ response, errors }: CheckedResponse): WarnedResponse => ({
+export function toRouteEntry(slippage: string | undefined) {
+  return (response: MultiRouteResponse): RouteEntry => ({
     response,
-    errors,
-    warnings: response.results.map((result) =>
-      getQuoteWarnings(
-        {
-          requestAmount: response.requestAmount,
-          outputAmount: result.outputAmount,
-          swaps: result.swaps,
-        },
+    quotes: response.results.map((result) => ({
+      data: toQuote(response.requestAmount, result),
+      metadata: {
+        traceId: response.traceId,
+        to: response.to,
         slippage,
-      ),
-    ),
+        validationStatus: [],
+      },
+    })),
   })
 }
 
+export function checkQuotesError(value: RouteEntry): CheckedRouteEntry {
+  const errors = value.quotes.map((quote) => {
+    try {
+      checkQuoteError(quote)
+      return undefined
+    } catch (error) {
+      if (!(error instanceof SdkError)) {
+        throw error
+      }
+      return error
+    }
+  })
+  return { ...value, errors }
+}
+
+export function checkQuotesWarnings(
+  value: CheckedRouteEntry,
+): WarnedRouteEntry {
+  const warnings = value.quotes.map(
+    (quote) => checkQuoteWarnings(quote).warnings,
+  )
+  return { ...value, warnings }
+}
+
 export function generateResult(slippage: string | undefined) {
-  return ({ response, errors, warnings }: WarnedResponse): QuotesResult => {
+  return ({ response, errors, warnings }: WarnedRouteEntry): QuotesResult => {
     const { results, ...rest } = omitErrorFields(response)
     return {
       data: {

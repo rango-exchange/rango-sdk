@@ -22,6 +22,8 @@ export type LegacyClient = Pick<
   | 'reportFailure'
 >
 
+export type Result<T, M> = { data: T; metadata: M }
+
 export type RequestOptions = {
   signal?: AbortSignal
 }

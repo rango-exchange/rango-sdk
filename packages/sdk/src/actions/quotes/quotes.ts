@@ -7,9 +7,11 @@ import { validateSwapRequest } from '../quote/mod.js'
 
 import {
   cacheAndReturnResult,
-  checkErrors,
-  checkWarnings,
+  checkQuotesError,
+  checkQuotesWarnings,
+  checkResponse,
   generateResult,
+  toRouteEntry,
 } from './helpers.js'
 
 export async function fetchQuotes(
@@ -24,8 +26,10 @@ export async function fetchQuotes(
   validateSwapRequest(request)
   return httpClient
     .getAllRoutes(request, { signal: options.signal })
-    .then(checkErrors)
-    .then(checkWarnings(request.slippage))
+    .then(checkResponse)
+    .then(toRouteEntry(request.slippage))
+    .then(checkQuotesError)
+    .then(checkQuotesWarnings)
     .then(generateResult(request.slippage))
     .then(cacheAndReturnResult(cache))
     .catch((cause: unknown) => throwRequestError(cause, options.signal))

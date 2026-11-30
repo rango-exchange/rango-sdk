@@ -1,7 +1,10 @@
+import type { Result } from '../../types.js'
 import type { SdkWarning } from '../../warnings/mod.js'
 import type {
+  Asset,
   BestRouteRequest,
   BestRouteResponse,
+  BlockchainValidationStatus,
   SimulationResult,
 } from 'rango-sdk'
 
@@ -47,9 +50,25 @@ export type QuoteResult = {
   _response: BestRouteResponse
 }
 
-export type CheckedResponse = BestRouteResponse & { result: SimulationResult }
-
-export type WarnedResponse = {
-  response: CheckedResponse
-  warnings: SdkWarning[]
+export type CheckedResponse = {
+  response: BestRouteResponse
+  route: BestRouteResponse & { result: SimulationResult }
 }
+
+export type QuoteShape = Pick<BestRouteResponse, 'requestAmount'> &
+  Pick<SimulationResult, 'resultType' | 'swaps'>
+
+export type CachedQuote = Result<
+  QuoteShape,
+  {
+    traceId: number | null
+    to: Asset
+    slippage: string | undefined
+    validationStatus: BlockchainValidationStatus[]
+    originalData?: QuoteShape
+  }
+>
+
+export type RoutedQuote<T> = CachedQuote & { route: Route; response: T }
+
+export type WarnedQuote<T> = RoutedQuote<T> & { warnings: SdkWarning[] }

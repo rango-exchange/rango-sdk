@@ -827,6 +827,69 @@ describe('confirm', () => {
     },
   )
 
+  test("prices the confirmed output from the last swap's toAmount, not outputAmount", async () => {
+    const client = await createClient()
+    httpClient.confirmRoute.mockResolvedValue(
+      response({
+        result: result({
+          result: {
+            outputAmount: '3000',
+            resultType: LegacySdk.RoutingResultType.OK,
+            swaps: [swap(), swap({ toAmount: '2400' })],
+          },
+        }),
+      }),
+    )
+
+    const { warnings } = await confirmCached(client)
+
+    expect(warnings).toEqual([
+      {
+        type: 'HIGH_VALUE_LOSS',
+        message: "The route loses a large share of the input's USD value.",
+        metadata: {
+          inputUsdValue: 3000,
+          outputUsdValue: 2400,
+          priceImpact: -20,
+          totalFee: 0,
+          warningLevel: 'high',
+        },
+      },
+      {
+        type: 'EXCESSIVE_OUTPUT_AMOUNT_CHANGE',
+        message:
+          'The confirmed output is worth much less than the quoted output.',
+        metadata: { usdValueChange: -600, percentageChange: -20 },
+      },
+    ])
+  })
+
+  test("measures EXCESSIVE_OUTPUT_AMOUNT_CHANGE from the cached Quote's last swap toAmount, not its outputAmount", async () => {
+    const client = await createClient()
+    httpClient.confirmRoute.mockResolvedValue(
+      response({
+        result: result({
+          result: {
+            outputAmount: '2940',
+            resultType: LegacySdk.RoutingResultType.OK,
+            swaps: [swap({ toAmount: '2940' })],
+          },
+        }),
+      }),
+    )
+
+    const { warnings } = await confirmCached(client, { outputAmount: '2000' })
+
+    expect(warnings).toEqual([
+      {
+        type: 'EXCESSIVE_OUTPUT_AMOUNT_CHANGE',
+        message:
+          'The confirmed output is worth much less than the quoted output.',
+        metadata: { usdValueChange: -60, percentageChange: -2 },
+      },
+    ])
+  })
+
   test('does not raise EXCESSIVE_OUTPUT_AMOUNT_CHANGE for a drop smaller than 1%', async () => {
     const client = await createClient()
     httpClient.confirmRoute.mockResolvedValue(
