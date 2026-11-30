@@ -88,7 +88,7 @@ function freshStart(on: IDBFactory): void {
 async function start<P extends NamespacePort>(
   port: P,
   tx: LegacySdk.Transaction,
-  blockchains: readonly Sdk.BlockchainMeta[],
+  blockchains: readonly LegacySdk.BlockchainMeta[],
 ) {
   httpClient.createTransaction.mockResolvedValue(createTxResponse(tx))
   const execution = await createExecutionClient(port, blockchains)
@@ -215,7 +215,7 @@ describe('transaction links', () => {
     ).toEqual(seeded(`${SCAN}/0xAbC`, 'Swap'))
   })
 
-  const unlinked: [string, Sdk.BlockchainMeta[]][] = [
+  const unlinked: [string, LegacySdk.BlockchainMeta[]][] = [
     ['an empty transactionUrl', evmBlockchains],
     // A Cosmos meta may come with no info; the gate reads only its chain ID.
     [
@@ -344,7 +344,7 @@ describe('transaction links', () => {
     // Confirms and executes the one-Step Route on `blockchains`, and answers the main entry's result as the history held it at each status call.
     async function startRecording(
       port: ReturnType<typeof recordingNamespaces>,
-      blockchains: readonly Sdk.BlockchainMeta[],
+      blockchains: readonly LegacySdk.BlockchainMeta[],
     ) {
       httpClient.createTransaction.mockResolvedValue(createTxResponse(evmTx()))
       const execution = await createExecutionClient(port, blockchains)
@@ -367,10 +367,10 @@ describe('transaction links', () => {
       answer: LegacySdk.TransactionStatusResponse | null,
       first: {
         port: ReturnType<typeof recordingNamespaces>
-        blockchains: readonly Sdk.BlockchainMeta[]
+        blockchains: readonly LegacySdk.BlockchainMeta[]
       },
       port: ReturnType<typeof recordingNamespaces>,
-      blockchains: readonly Sdk.BlockchainMeta[],
+      blockchains: readonly LegacySdk.BlockchainMeta[],
     ) {
       httpClient.checkStatus.mockReset()
       httpClient.checkStatus.mockImplementation(hang)
@@ -558,7 +558,7 @@ describe('transaction links', () => {
       () => {
         port: ReturnType<typeof recordingNamespaces>
         tx: LegacySdk.Transaction
-        chains: Sdk.BlockchainMeta[]
+        chains: LegacySdk.BlockchainMeta[]
       },
     ][] = [
       [

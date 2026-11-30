@@ -127,7 +127,7 @@ export const validationStatus: Sdk.BlockchainValidationStatus[] = [
 export function chain(
   name: string,
   addressPatterns: string[],
-): Sdk.BlockchainMeta {
+): LegacySdk.BlockchainMeta {
   return {
     type: LegacySdk.TransactionType.TRANSFER,
     name,
@@ -159,7 +159,7 @@ export const blockchains = [
 
 // A client whose blockchain list, once fetched, holds these blockchains.
 export async function createClient(
-  chains: readonly Sdk.BlockchainMeta[] = blockchains,
+  chains: readonly LegacySdk.BlockchainMeta[] = blockchains,
 ): Promise<Sdk.RangoClient> {
   const { RangoClient } = await loadSdk()
   httpClient.getBlockchains.mockResolvedValue([...chains])
@@ -168,9 +168,10 @@ export async function createClient(
 
 export type QuoteOverrides = Partial<
   Pick<
-    Sdk.Quote,
-    'requestId' | 'outputAmount' | 'swaps' | 'requestAmount' | 'to'
-  > & { routeId: string }
+    LegacySdk.MultiRouteSimulationResult,
+    'requestId' | 'outputAmount' | 'swaps'
+  > &
+    Pick<LegacySdk.MultiRouteResponse, 'requestAmount' | 'to' | 'routeId'>
 >
 
 // A `getAllRoutes` response holding one Quote.
@@ -201,12 +202,12 @@ export function quotesResponse(
   }
 }
 
-// Caches one Quote through `quotes()` and returns it; a `null` slippage requests it without one.
+// Caches one Quote through `quotes()` and returns its entry; a `null` slippage requests it without one.
 export async function cacheQuote(
   client: Sdk.RangoClient,
   overrides: QuoteOverrides = {},
   slippage: string | null = '1.5',
-): Promise<Sdk.Quote> {
+): Promise<Sdk.QuoteEntry> {
   httpClient.getAllRoutes.mockResolvedValueOnce(quotesResponse(overrides))
   const { data } = await client.quotes(
     ETH,
@@ -214,11 +215,11 @@ export async function cacheQuote(
     '1',
     slippage === null ? {} : { req: { slippage } },
   )
-  const cached = data.quotes[0]?.data
-  if (!cached) {
+  const [entry] = data
+  if (!entry) {
     throw new Error('quotes() returned no Quote')
   }
-  return cached
+  return entry
 }
 
 export const BAD_REQUEST = 400
@@ -245,7 +246,10 @@ export async function expectSdkError(promise: Promise<unknown>) {
 
 // The execution harness: an EVM chain, scripted transactions and status answers, a recording port and emitter.
 
-export function evmChain(name: string, chainId: string): Sdk.BlockchainMeta {
+export function evmChain(
+  name: string,
+  chainId: string,
+): LegacySdk.BlockchainMeta {
   return {
     ...chain(name, ['^(0x)[0-9A-Fa-f]{40}$']),
     type: LegacySdk.TransactionType.EVM,
@@ -553,9 +557,9 @@ export const MAINNET_ETH_CHAIN_DESCRIPTION = {
 
 // `meta` with an explorer: this `info.transactionUrl`, the template a stored hash's link is built from.
 export function linkedChain(
-  meta: Sdk.BlockchainMeta,
+  meta: LegacySdk.BlockchainMeta,
   transactionUrl: string,
-): Sdk.BlockchainMeta {
+): LegacySdk.BlockchainMeta {
   const linked = structuredClone(meta)
   if (linked.info !== null) {
     linked.info.transactionUrl = transactionUrl
@@ -565,9 +569,9 @@ export function linkedChain(
 
 // `meta` whose EVM chain info holds this `description`, the chain an EVM switch describes.
 export function describedChain(
-  meta: Sdk.BlockchainMeta,
+  meta: LegacySdk.BlockchainMeta,
   description: Partial<Sdk.EvmChainDescription>,
-): Sdk.BlockchainMeta {
+): LegacySdk.BlockchainMeta {
   const described = structuredClone(meta)
   if (described.type === LegacySdk.TransactionType.EVM) {
     described.info = { ...described.info, ...description }
@@ -614,15 +618,15 @@ export function reloadOn(on: IDBFactory): void {
  */
 export async function resumeExecutions(
   port?: undefined,
-  chains?: readonly Sdk.BlockchainMeta[],
+  chains?: readonly LegacySdk.BlockchainMeta[],
 ): Promise<ExecutionClient<ReturnType<typeof recordingNamespaces>>>
 export async function resumeExecutions<P extends NamespacePort>(
   port: P,
-  chains?: readonly Sdk.BlockchainMeta[],
+  chains?: readonly LegacySdk.BlockchainMeta[],
 ): Promise<ExecutionClient<P>>
 export async function resumeExecutions(
   port: NamespacePort = recordingNamespaces(),
-  chains: readonly Sdk.BlockchainMeta[] = evmBlockchains,
+  chains: readonly LegacySdk.BlockchainMeta[] = evmBlockchains,
 ) {
   const execution = await createExecutionClient(port, chains)
   await execution.client.resume()
@@ -640,7 +644,7 @@ export function stubWindow(): void {
 // The TRON mainnet chain ID, as the Blockchain list writes it.
 export const TRON_CHAIN_ID = '0x2b6653dc'
 
-export function tronChain(chainId = TRON_CHAIN_ID): Sdk.BlockchainMeta {
+export function tronChain(chainId = TRON_CHAIN_ID): LegacySdk.BlockchainMeta {
   return {
     ...chain('TRON', ['^T[1-9A-HJ-NP-Za-km-z]{33}$']),
     type: LegacySdk.TransactionType.TRON,
@@ -700,7 +704,7 @@ export type XrplTx = Extract<
   { type: LegacySdk.TransactionType.XRPL }
 >
 
-export function xrplChain(chainId = ''): Sdk.BlockchainMeta {
+export function xrplChain(chainId = ''): LegacySdk.BlockchainMeta {
   return {
     ...chain('XRPL', ['^r[1-9A-HJ-NP-Za-km-z]{24,34}$']),
     type: LegacySdk.TransactionType.XRPL,
@@ -775,7 +779,7 @@ export type StellarTx = Extract<
   { type: LegacySdk.TransactionType.STELLAR }
 >
 
-export function stellarChain(): Sdk.BlockchainMeta {
+export function stellarChain(): LegacySdk.BlockchainMeta {
   return {
     ...chain('STELLAR', ['^G[A-Z2-7]{55}$']),
     type: LegacySdk.TransactionType.STELLAR,
@@ -841,7 +845,7 @@ export function confirmResponse(
   requestId: string,
   swaps: Sdk.SwapResult[] = [swap()],
   status: Sdk.BlockchainValidationStatus[] = validationStatus,
-): Sdk.ConfirmRouteResponse {
+): LegacySdk.ConfirmRouteResponse {
   return {
     ok: true,
     result: {
@@ -938,17 +942,17 @@ function getWalletOf(
  */
 export async function createExecutionClient(
   port?: undefined,
-  chains?: readonly Sdk.BlockchainMeta[],
+  chains?: readonly LegacySdk.BlockchainMeta[],
   options?: ExecutionClientOptions,
 ): Promise<ExecutionClient<ReturnType<typeof recordingNamespaces>>>
 export async function createExecutionClient<P extends NamespacePort>(
   port: P,
-  chains?: readonly Sdk.BlockchainMeta[],
+  chains?: readonly LegacySdk.BlockchainMeta[],
   options?: ExecutionClientOptions,
 ): Promise<ExecutionClient<P>>
 export async function createExecutionClient(
   port: NamespacePort = recordingNamespaces(),
-  chains: readonly Sdk.BlockchainMeta[] = evmBlockchains,
+  chains: readonly LegacySdk.BlockchainMeta[] = evmBlockchains,
   { emitter, ...options }: ExecutionClientOptions = {},
 ) {
   const { RangoClient } = await loadSdk()
@@ -1063,12 +1067,36 @@ export async function confirmQuote(
   requestId = 'request-1',
   swaps: Sdk.SwapResult[] = [swap()],
   options: Sdk.ConfirmOptions = {},
-): Promise<Sdk.ConfirmResult> {
+): Promise<Sdk.QuoteResult> {
   httpClient.confirmRoute.mockResolvedValueOnce(
     confirmResponse(requestId, swaps),
   )
   await cacheQuote(client, { requestId, swaps })
   return client.confirm(requestId, SELECTED_WALLETS, options)
+}
+
+// The Route confirmQuote keeps, and so the ExecutionRecord's data.
+export function buildExpectedRoute(
+  requestId = 'request-1',
+  swaps: Sdk.SwapResult[] = [swap()],
+  slippage = '1.5',
+): Sdk.Route {
+  return {
+    requestId,
+    requestAmount: '1',
+    from: ETH,
+    to: USDC,
+    result: {
+      outputAmount: '3000',
+      resultType: LegacySdk.RoutingResultType.OK,
+      swaps,
+    },
+    validationStatus,
+    missingBlockchains: [],
+    walletNotSupportingFromBlockchain: false,
+    selectedWallets: SELECTED_WALLETS,
+    slippage,
+  }
 }
 
 // A readable name for an event: its type, then the step event's type or `tx_execution` status.

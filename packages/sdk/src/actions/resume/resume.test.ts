@@ -493,7 +493,6 @@ describe('execute() of a new Route in a paused client', () => {
       expect(httpClient.createTransaction).not.toHaveBeenCalled()
       expect(requests).toEqual([])
       expect(await client.history.getAll()).toEqual([])
-      expect(client.cache.get('confirmed')?.has('request-1')).toBe(true)
     },
   )
 

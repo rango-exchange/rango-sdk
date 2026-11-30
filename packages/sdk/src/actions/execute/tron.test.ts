@@ -8,6 +8,7 @@ import type {
   TronApprove,
 } from '../../../tests/support.js'
 import type * as Sdk from '../../mod.js'
+import type * as LegacySdk from 'rango-sdk'
 
 import { IDBFactory } from 'fake-indexeddb'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
@@ -60,7 +61,7 @@ let factory = new IDBFactory()
 async function start(
   port: ReturnType<typeof recordingNamespaces>,
   prerequisites: TronApprove[] = [],
-  blockchains: readonly Sdk.BlockchainMeta[] = chains,
+  blockchains: readonly LegacySdk.BlockchainMeta[] = chains,
 ) {
   httpClient.createTransaction.mockResolvedValue(
     createTxResponse(tronTx({ prerequisites })),
@@ -111,7 +112,11 @@ describe('TRON', () => {
   })
 
   describe('the main transaction', () => {
-    const lists: [string, readonly Sdk.BlockchainMeta[], string | null][] = [
+    const lists: [
+      string,
+      readonly LegacySdk.BlockchainMeta[],
+      string | null,
+    ][] = [
       ['the TRON chain ID from the Blockchain list', chains, TRON_CHAIN_ID],
       [
         'null when the TRON chain has no chain ID',

@@ -1,6 +1,6 @@
-import type { ConfirmOptions, ConfirmResult } from './types.js'
+import type { ConfirmOptions } from './types.js'
 import type { ClientState } from '../../types.js'
-import type { SelectedWallets } from '../quote/mod.js'
+import type { QuoteResult, SelectedWallets } from '../quote/mod.js'
 
 import { throwRequestError } from '../../errors/mod.js'
 import {
@@ -8,13 +8,13 @@ import {
   checkQuoteWarnings,
   generateResult,
   getBlockchainsAndValidateDestination,
+  getCachedQuote,
 } from '../quote/mod.js'
 
 import {
   buildConfirmRouteRequest,
+  cacheConfirmedQuote,
   checkResponse,
-  getCachedQuote,
-  keepAndReturnResult,
   toConfirmedQuote,
 } from './helpers.js'
 
@@ -24,7 +24,7 @@ export async function confirmQuote(
   requestId: string,
   selectedWallets: SelectedWallets,
   options: ConfirmOptions = {},
-): Promise<ConfirmResult> {
+): Promise<QuoteResult> {
   const { httpClient, cache } = state
   const quote = getCachedQuote(cache, requestId)
   const destination = options.req?.destination
@@ -32,7 +32,7 @@ export async function confirmQuote(
     httpClient,
     cache,
     destination,
-    quote.to.blockchain,
+    quote.metadata.to.blockchain,
     options.signal,
   )
 
@@ -42,10 +42,10 @@ export async function confirmQuote(
       { signal: options.signal },
     )
     .then(checkResponse)
-    .then(toConfirmedQuote(quote, selectedWallets))
+    .then(toConfirmedQuote(requestId, quote, selectedWallets))
     .then(checkQuoteError)
     .then(checkQuoteWarnings)
+    .then(cacheConfirmedQuote(cache))
     .then(generateResult)
-    .then(keepAndReturnResult(cache))
     .catch((cause: unknown) => throwRequestError(cause, options.signal))
 }
