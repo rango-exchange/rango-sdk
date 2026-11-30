@@ -1,5 +1,6 @@
 import type {
   ErrorFields,
+  QuoteShape,
   Route,
   RouteResponse,
   SelectedWallets,
@@ -23,6 +24,33 @@ import {
   SdkError,
   throwRequestError,
 } from '../../errors/mod.js'
+
+export function checkRoutingResult<T>(
+  response: { error?: string | null; diagnosisMessages?: string[] | null },
+  result: T | null | undefined,
+): T {
+  if (response.error) {
+    throw new SdkError('REQUEST_FAILED', response.error, { cause: response })
+  }
+  if (result === null || result === undefined) {
+    const diagnosisMessage = response.diagnosisMessages?.[0]
+    throw new SdkError('NO_RESULT', NO_RESULT_MESSAGE, {
+      metadata: diagnosisMessage === undefined ? {} : { diagnosisMessage },
+    })
+  }
+  return result
+}
+
+export function toQuote(
+  requestAmount: string,
+  result: Pick<QuoteShape, 'resultType' | 'swaps'>,
+): QuoteShape {
+  return {
+    requestAmount,
+    resultType: result.resultType,
+    swaps: result.swaps,
+  }
+}
 
 // Compares by blockchain, symbol and address; a missing and a null address are equal.
 export function isSameAsset(a: Asset, b: Asset): boolean {
@@ -148,25 +176,6 @@ export function getMinRequiredSlippage(swaps: SwapResult[]): string | null {
       ?.sort((a, b) => parseFloat(b) - parseFloat(a))
       ?.find(() => true) || null
   )
-}
-
-type RouteFields = {
-  result: SimulationResult | null
-  diagnosisMessages?: string[] | null
-}
-
-// Checks a route response: NO_RESULT for no result or no swaps, then the swap checks.
-export function validateRoute<T extends RouteFields>(
-  route: T,
-): asserts route is T & { result: SimulationResult } {
-  const { result, diagnosisMessages } = route
-  if (!result || result.swaps.length === 0) {
-    const diagnosisMessage = diagnosisMessages?.[0]
-    throw new SdkError('NO_RESULT', NO_RESULT_MESSAGE, {
-      metadata: diagnosisMessage === undefined ? {} : { diagnosisMessage },
-    })
-  }
-  validateSwaps(result.swaps)
 }
 
 export function validateSwaps(swaps: SwapResult[]): void {

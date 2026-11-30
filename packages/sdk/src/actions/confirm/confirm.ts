@@ -3,17 +3,22 @@ import type { ClientState } from '../../types.js'
 import type { SelectedWallets } from '../quote/mod.js'
 
 import { throwRequestError } from '../../errors/mod.js'
-import { getBlockchainsAndValidateDestination } from '../quote/mod.js'
+import {
+  checkQuoteError,
+  checkQuoteWarnings,
+  generateResult,
+  getBlockchainsAndValidateDestination,
+} from '../quote/mod.js'
 
 import {
   buildConfirmRouteRequest,
-  checkErrors,
-  checkWarnings,
-  generateResult,
+  checkResponse,
   getCachedQuote,
   keepAndReturnResult,
+  toConfirmedQuote,
 } from './helpers.js'
 
+// The cached Quote isn't checked first, so one that failed its checks can still be confirmed.
 export async function confirmQuote(
   state: ClientState,
   requestId: string,
@@ -33,12 +38,14 @@ export async function confirmQuote(
 
   return httpClient
     .confirmRoute(
-      buildConfirmRouteRequest(quote, selectedWallets, destination),
+      buildConfirmRouteRequest(requestId, selectedWallets, destination),
       { signal: options.signal },
     )
-    .then(checkErrors)
-    .then(checkWarnings(quote))
-    .then(generateResult(selectedWallets, quote.slippage))
+    .then(checkResponse)
+    .then(toConfirmedQuote(quote, selectedWallets))
+    .then(checkQuoteError)
+    .then(checkQuoteWarnings)
+    .then(generateResult)
     .then(keepAndReturnResult(cache))
     .catch((cause: unknown) => throwRequestError(cause, options.signal))
 }

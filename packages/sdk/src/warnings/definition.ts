@@ -28,7 +28,7 @@ export type InsufficientBalanceReason = WalletRequiredAssets['reason']
 export type HighValueLossWarningMetadata = {
   /** The request amount times the first swap's input USD price. */
   inputUsdValue: number
-  /** The output amount times the last swap's output USD price. */
+  /** The last swap's `toAmount` times its output USD price. */
   outputUsdValue: number
   /**
    * The change from `inputUsdValue` to `outputUsdValue` as a percentage, such as `-12.5`, unrounded.
