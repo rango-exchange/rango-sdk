@@ -4,8 +4,8 @@ import type { QuoteResult, SelectedWallets } from '../quote/mod.js'
 
 import { throwRequestError } from '../../errors/mod.js'
 import {
-  checkErrors,
-  checkWarnings,
+  checkQuoteError,
+  checkQuoteWarnings,
   generateResult,
   getBlockchainsAndValidateDestination,
   getCachedQuote,
@@ -29,13 +29,13 @@ export async function confirmQuote(
   options: ConfirmOptions = {},
 ): Promise<QuoteResult> {
   const { httpClient, cache } = state
-  const cached = getCachedQuote(cache, requestId)
+  const quote = getCachedQuote(cache, requestId)
   const destination = options.req?.destination
   await getBlockchainsAndValidateDestination(
     httpClient,
     cache,
     destination,
-    cached.data.to.blockchain,
+    quote.data.to.blockchain,
     options.signal,
   )
 
@@ -45,9 +45,9 @@ export async function confirmQuote(
       { signal: options.signal },
     )
     .then(checkResponse)
-    .then(toConfirmedQuote(requestId, cached, selectedWallets))
-    .then(checkErrors)
-    .then(checkWarnings)
+    .then(toConfirmedQuote(requestId, quote, selectedWallets))
+    .then(checkQuoteError)
+    .then(checkQuoteWarnings)
     .then(cacheConfirmedQuote(cache))
     .then(generateResult)
     .catch((cause: unknown) => throwRequestError(cause, options.signal))

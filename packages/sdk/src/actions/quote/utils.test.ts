@@ -6,7 +6,7 @@ import { describe, expect, test } from 'vitest'
 
 import { SdkError } from '../../errors/mod.js'
 
-import { checkErrors } from './helpers.js'
+import { checkQuoteError } from './helpers.js'
 import {
   getMinRequiredSlippage,
   isSameAsset,
@@ -166,29 +166,29 @@ describe('getMinRequiredSlippage', () => {
   })
 })
 
-describe('checkErrors', () => {
+describe('checkQuoteError', () => {
   test('throws NO_RESULT with no diagnosis message for an entry with no swaps', () => {
-    const error = thrownBy(() => checkErrors(entry([])))
+    const error = thrownBy(() => checkQuoteError(entry([])))
 
     expect(error).toBeInstanceOf(SdkError)
     expect(error).toMatchObject({ type: 'NO_RESULT', metadata: {} })
   })
 
   test('throws an SdkError without a cause, because the entry is not an error', () => {
-    const error = thrownBy(() => checkErrors(entry([])))
+    const error = thrownBy(() => checkQuoteError(entry([])))
 
     expect(error).toHaveProperty('name', 'SdkError')
     expect(error).not.toHaveProperty('cause')
   })
 
   test('does not throw for a usable entry', () => {
-    expect(() => checkErrors(entry([swap()]))).not.toThrow()
+    expect(() => checkQuoteError(entry([swap()]))).not.toThrow()
   })
 
   test('applies the swap checks to an entry with swaps', () => {
     const tooSmall = swap({ fromAmount: '0.5', fromAmountMinValue: '1' })
 
-    expect(thrownBy(() => checkErrors(entry([tooSmall])))).toMatchObject({
+    expect(thrownBy(() => checkQuoteError(entry([tooSmall])))).toMatchObject({
       type: 'BRIDGE_LIMIT',
       metadata: { swap: tooSmall, limit: 'MIN', limitValue: '1' },
     })

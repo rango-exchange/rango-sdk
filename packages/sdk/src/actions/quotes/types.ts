@@ -29,17 +29,23 @@ export type CachedEntry = Pick<
 >
 
 // What the `routes` slot keeps for one `quotes()` call, by its Route ID: its trace ID, and its entries in server order.
-export type CachedQuotesCall = {
+export type RouteMetadata = {
   traceId: number | null
   entries: CachedEntry[]
 }
 
 // One `quotes()` call on its way through the pipeline: its Route ID, its `routes` value and its Quotes by request ID.
-export type QuotesCall = {
+export type RouteEntry = {
   routeId: string
-  call: CachedQuotesCall
+  metadata: RouteMetadata
   quotes: ReadonlyMap<string, CachedQuote>
 }
 
-// A `quotes()` call whose entries went through the per-quote checks.
-export type CheckedQuotesCall = QuotesCall & { checked: QuoteEntry[] }
+// A `quotes()` call with its Quotes' Errors, by request ID.
+export type CheckedRouteEntry = RouteEntry & {
+  errors: ReadonlyMap<string, SdkError>
+}
+
+export type WarnedRouteEntry = CheckedRouteEntry & {
+  warnings: ReadonlyMap<string, SdkWarning[]>
+}

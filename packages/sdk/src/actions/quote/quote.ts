@@ -7,16 +7,16 @@ import { throwRequestError, throwSdkError } from '../../errors/mod.js'
 
 import {
   cacheQuote,
-  checkErrors,
+  checkQuoteError,
+  checkQuoteWarnings,
   checkResponse,
-  checkWarnings,
   generateResult,
   getCachedQuote,
   toKeyedQuote,
 } from './helpers.js'
 import { validateSwapRequest } from './utils.js'
 
-// `selectedWallets` is `{}` because the server still requires it; balances are checked only by a confirm.
+// `selectedWallets` is `{}` because the legacy sdk still requires it; balances are checked only by a confirm.
 export async function fetchQuote(
   state: ClientState,
   from: Asset,
@@ -37,8 +37,8 @@ export async function fetchQuote(
     .getBestRoute(request, { signal: options.signal })
     .then(checkResponse)
     .then(toKeyedQuote(request.slippage))
-    .then(checkErrors)
-    .then(checkWarnings)
+    .then(checkQuoteError)
+    .then(checkQuoteWarnings)
     .then(cacheQuote(cache))
     .then(generateResult)
     .catch((cause: unknown) => throwRequestError(cause, options.signal))
@@ -54,7 +54,7 @@ export function readQuote(
 ): QuoteResult {
   try {
     const entry = { ...getCachedQuote(cache, requestId), requestId }
-    return generateResult(checkWarnings(checkErrors(entry)))
+    return generateResult(checkQuoteWarnings(checkQuoteError(entry)))
   } catch (cause) {
     return throwSdkError(cause)
   }

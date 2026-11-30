@@ -9,11 +9,12 @@ import { validateSwapRequest } from '../quote/mod.js'
 
 import {
   cacheQuotes,
-  checkEntries,
+  checkQuotesError,
+  checkQuotesWarnings,
   checkResponse,
   generateResult,
-  getCachedQuotesCall,
-  toQuotesCall,
+  getCachedRouteEntry,
+  toRouteEntry,
 } from './helpers.js'
 
 export async function fetchQuotes(
@@ -29,8 +30,9 @@ export async function fetchQuotes(
   return httpClient
     .getAllRoutes(request, { signal: options.signal })
     .then(checkResponse)
-    .then(toQuotesCall(request.slippage))
-    .then(checkEntries)
+    .then(toRouteEntry(request.slippage))
+    .then(checkQuotesError)
+    .then(checkQuotesWarnings)
     .then(cacheQuotes(cache))
     .then(generateResult)
     .catch((cause: unknown) => throwRequestError(cause, options.signal))
@@ -46,7 +48,11 @@ export function readQuotes(
   routeId: string,
 ): QuotesResult {
   try {
-    return generateResult(checkEntries(getCachedQuotesCall(cache, routeId)))
+    return generateResult(
+      checkQuotesWarnings(
+        checkQuotesError(getCachedRouteEntry(cache, routeId)),
+      ),
+    )
   } catch (cause) {
     return throwSdkError(cause)
   }

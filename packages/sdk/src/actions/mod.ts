@@ -51,9 +51,5 @@ export type {
   SelectedWallets,
 } from './quote/mod.js'
 export { fetchQuotes, readQuotes } from './quotes/mod.js'
-export type {
-  CachedQuotesCall,
-  QuoteEntry,
-  QuotesResult,
-} from './quotes/mod.js'
+export type { QuoteEntry, QuotesResult, RouteMetadata } from './quotes/mod.js'
 export { resumeExecutions } from './resume/mod.js'

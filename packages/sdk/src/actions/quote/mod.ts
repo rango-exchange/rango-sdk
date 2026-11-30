@@ -1,7 +1,7 @@
 export {
   cacheQuote,
-  checkErrors,
-  checkWarnings,
+  checkQuoteError,
+  checkQuoteWarnings,
   generateResult,
   getCachedQuote,
 } from './helpers.js'

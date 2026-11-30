@@ -57,7 +57,7 @@ export function toKeyedQuote(slippage: string | undefined) {
 }
 
 // The per-quote Errors: NO_RESULT, with no diagnosis message, for no swaps; then the swap checks.
-export function checkErrors<T extends CachedQuote>(entry: T): T {
+export function checkQuoteError<T extends CachedQuote>(entry: T): T {
   const { swaps } = entry.data
   if (swaps.length === 0) {
     throw new SdkError('NO_RESULT', NO_RESULT_MESSAGE, { metadata: {} })
@@ -70,27 +70,24 @@ export function checkErrors<T extends CachedQuote>(entry: T): T {
  * The per-quote Warnings: the price, slippage, fee and duration Warnings, then INSUFFICIENT_BALANCE, then, for a
  * confirmed entry (one with original data), EXCESSIVE_OUTPUT_AMOUNT_CHANGE and QUOTE_CONFIRMED.
  */
-export function checkWarnings<T extends CachedQuote>(
+export function checkQuoteWarnings<T extends CachedQuote>(
   entry: T,
 ): T & Pick<WarnedQuote, 'warnings'> {
   const { data, metadata } = entry
+  const { originalData } = metadata
+  const isConfirmed = originalData !== undefined
   const priced = toPricedQuote(data)
   return {
     ...entry,
     warnings: [
       ...getQuoteWarnings(priced, data.slippage),
       ...getBalanceWarnings(data.validationStatus),
-      ...(metadata.originalData === undefined
-        ? []
-        : [
-            ...getOutputChangeWarnings(
-              toPricedQuote(metadata.originalData),
-              priced,
-            ),
-            createWarning('QUOTE_CONFIRMED', {
-              originalData: metadata.originalData,
-            }),
-          ]),
+      ...(isConfirmed
+        ? [
+            ...getOutputChangeWarnings(toPricedQuote(originalData), priced),
+            createWarning('QUOTE_CONFIRMED', { originalData }),
+          ]
+        : []),
     ],
   }
 }
