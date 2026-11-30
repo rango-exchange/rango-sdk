@@ -4,7 +4,6 @@ import type {
   SdkWarning,
 } from '../../warnings/mod.js'
 import type {
-  BestRouteResponse,
   BlockchainValidationStatus,
   SimulationResult,
   SwapResult,
@@ -14,6 +13,7 @@ import BigNumber from 'bignumber.js'
 
 import {
   createWarning,
+  EXCESSIVE_OUTPUT_CHANGE_CRITERIA,
   HIGH_FEE_THRESHOLD,
   HIGH_SLIPPAGE_THRESHOLD,
   HIGH_VALUE_LOSS_CRITERIA,
@@ -23,39 +23,19 @@ import {
 
 import { getMinRequiredSlippage } from './utils.js'
 
-export type PricedRoute = Pick<SimulationResult, 'outputAmount' | 'swaps'> & {
+export type PricedQuote = Pick<SimulationResult, 'outputAmount' | 'swaps'> & {
   requestAmount: string
 }
 
 export function getQuoteWarnings(
-  route: PricedRoute,
+  quote: PricedQuote,
   slippage: string | undefined,
 ): SdkWarning[] {
   return [
-    ...getPriceWarnings(route),
-    ...getSlippageWarnings(route.swaps, slippage),
-    ...getFeeWarnings(route.swaps),
-    ...getDurationWarnings(route.swaps),
-  ]
-}
-
-// The warnings of a Route: the Quote warnings, then INSUFFICIENT_BALANCE.
-export function getRouteWarnings(
-  route: Pick<BestRouteResponse, 'requestAmount' | 'validationStatus'> & {
-    result: SimulationResult
-  },
-  slippage: string | undefined,
-): SdkWarning[] {
-  return [
-    ...getQuoteWarnings(
-      {
-        requestAmount: route.requestAmount,
-        outputAmount: route.result.outputAmount,
-        swaps: route.result.swaps,
-      },
-      slippage,
-    ),
-    ...getBalanceWarnings(route.validationStatus),
+    ...getPriceWarnings(quote),
+    ...getSlippageWarnings(quote.swaps, slippage),
+    ...getFeeWarnings(quote.swaps),
+    ...getDurationWarnings(quote.swaps),
   ]
 }
 
@@ -80,9 +60,57 @@ export function getBalanceWarnings(
   )
 }
 
-function getPriceWarnings(route: PricedRoute): SdkWarning[] {
-  const usdInput = getUsdInputFrom(route)
-  const usdOutput = getUsdOutputFrom(route)
+// The input value is the original data's.
+export function getOutputChangeWarnings(
+  original: PricedQuote,
+  confirmed: PricedQuote,
+): SdkWarning[] {
+  const quotedUsdOutput = getUsdOutputFrom(original)
+  const confirmedUsdOutput = getUsdOutputFrom(confirmed)
+  if (
+    !quotedUsdOutput ||
+    !confirmedUsdOutput ||
+    !isOutputAmountChangedExcessively(original, confirmed)
+  ) {
+    return []
+  }
+  return [
+    createWarning('EXCESSIVE_OUTPUT_AMOUNT_CHANGE', {
+      usdValueChange: confirmedUsdOutput.minus(quotedUsdOutput).toNumber(),
+      percentageChange: getPercentageChange(
+        quotedUsdOutput.toString(),
+        confirmedUsdOutput.toString(),
+      ),
+    }),
+  ]
+}
+
+export function isOutputAmountChangedExcessively(
+  previousQuote: PricedQuote,
+  currentQuote: PricedQuote,
+): boolean {
+  const usdInput = getUsdInputFrom(previousQuote)
+  const previousUsdOutput = getUsdOutputFrom(previousQuote)
+  const currentUsdOutput = getUsdOutputFrom(currentQuote)
+  if (!usdInput || !previousUsdOutput || !currentUsdOutput) {
+    return false
+  }
+
+  const percentageChange = getPercentageChange(
+    previousUsdOutput.toString(),
+    currentUsdOutput.toString(),
+  )
+
+  return EXCESSIVE_OUTPUT_CHANGE_CRITERIA.some(
+    ({ threshold, minInput }) =>
+      percentageChange <= threshold &&
+      usdInput.isGreaterThanOrEqualTo(minInput),
+  )
+}
+
+function getPriceWarnings(quote: PricedQuote): SdkWarning[] {
+  const usdInput = getUsdInputFrom(quote)
+  const usdOutput = getUsdOutputFrom(quote)
   if (!usdInput || !usdOutput) {
     return [createWarning('UNKNOWN_PRICE')]
   }
@@ -95,7 +123,7 @@ function getPriceWarnings(route: PricedRoute): SdkWarning[] {
       inputUsdValue: usdInput.toNumber(),
       outputUsdValue: usdOutput.toNumber(),
       priceImpact,
-      totalFee: getTotalFeeInUsd(route.swaps).toNumber(),
+      totalFee: getTotalFeeInUsd(quote.swaps).toNumber(),
       warningLevel: getPriceImpactLevel(priceImpact),
     }),
   ]
@@ -152,18 +180,18 @@ function getSlippageWarnings(
 
 const PERCENT_MULTIPLIER = 100
 
-export function getUsdInputFrom(route: PricedRoute): BigNumber | undefined {
-  const inputAmount = route.requestAmount
-  const inputTokenUsdPrice = route.swaps[0]?.from.usdPrice
+export function getUsdInputFrom(quote: PricedQuote): BigNumber | undefined {
+  const inputAmount = quote.requestAmount
+  const inputTokenUsdPrice = quote.swaps[0]?.from.usdPrice
   if (!inputAmount || !inputTokenUsdPrice) {
     return
   }
   return new BigNumber(inputAmount).multipliedBy(inputTokenUsdPrice)
 }
 
-export function getUsdOutputFrom(route: PricedRoute): BigNumber | undefined {
-  const outputAmount = route.outputAmount || null
-  const outputTokenUsdPrice = route.swaps[route.swaps.length - 1]?.to.usdPrice
+export function getUsdOutputFrom(quote: PricedQuote): BigNumber | undefined {
+  const outputAmount = quote.outputAmount || null
+  const outputTokenUsdPrice = quote.swaps[quote.swaps.length - 1]?.to.usdPrice
   if (!outputAmount || !outputTokenUsdPrice) {
     return
   }

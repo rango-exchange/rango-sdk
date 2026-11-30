@@ -1,28 +1,36 @@
-export { checkErrors, checkWarnings, generateResult } from './helpers.js'
+export {
+  checkQuoteError,
+  checkQuoteWarnings,
+  generateResult,
+} from './helpers.js'
 export { fetchQuote } from './quote.js'
 export type {
-  CheckedResponse,
+  CachedQuote,
   ErrorFields,
   QuoteRequest,
   QuoteResult,
   Route,
+  RoutedQuote,
   RouteResponse,
   SelectedWallet,
   SelectedWallets,
 } from './types.js'
 export {
   buildSelectedWalletAddresses,
+  checkRoutingResult,
   getBlockchainsAndValidateDestination,
   loadBlockchains,
   omitErrorFields,
   omitRouteErrorFields,
-  validateRoute,
+  toQuote,
+  toRoute,
   validateSwapRequest,
 } from './utils.js'
 export {
+  getOutputChangeWarnings,
   getPercentageChange,
   getQuoteWarnings,
   getUsdInputFrom,
   getUsdOutputFrom,
 } from './warnings.js'
-export type { PricedRoute } from './warnings.js'
+export type { PricedQuote } from './warnings.js'

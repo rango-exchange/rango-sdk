@@ -3,7 +3,13 @@ import type { ClientState, RequestOptions } from '../../types.js'
 
 import { throwRequestError } from '../../errors/mod.js'
 
-import { checkErrors, checkWarnings, generateResult } from './helpers.js'
+import {
+  checkQuoteError,
+  checkQuoteWarnings,
+  checkResponse,
+  generateResult,
+  toRoutedQuote,
+} from './helpers.js'
 import {
   buildSelectedWalletAddresses,
   getBlockchainsAndValidateDestination,
@@ -34,8 +40,10 @@ export async function fetchQuote(
       },
       { signal: opts.signal },
     )
-    .then(checkErrors)
-    .then(checkWarnings(request.slippage))
-    .then(generateResult(request.selectedWallets, request.slippage))
+    .then(checkResponse)
+    .then(toRoutedQuote(request.selectedWallets, request.slippage))
+    .then(checkQuoteError)
+    .then(checkQuoteWarnings)
+    .then(generateResult)
     .catch((cause: unknown) => throwRequestError(cause, opts.signal))
 }

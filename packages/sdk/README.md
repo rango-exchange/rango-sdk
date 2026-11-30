@@ -69,7 +69,7 @@ A successful call caches every returned **Quote** for `confirm()`; see [`client.
 
 ### `confirm()`
 
-Turns the chosen **Quote** into a **Route** for the user's wallets. Pass its `requestId`; `confirm()` reads the **Quote** from the [cache](#clientcache).
+Turns the chosen **Quote** into a **Route** for the user's wallets. Pass its `requestId`; `confirm()` reads the **Quote** from the [cache](#clientcache), and calls the server even when that **Quote**'s own checks fail.
 
 ```ts
 const chosen = data.quotes.find((entry) => !entry.error)
@@ -347,7 +347,7 @@ The metadata types are exported, and their fields are documented in your editor.
 
 ## Warnings
 
-A warning means the result is usable but risky. Every warning that applies is returned, never thrown, as `{ type, message, metadata }` (`SdkWarning`): switch on `type` to read `metadata`. `message` is an English sentence for developers, like `Error.message`; a UI words and translates a warning from `type` and `metadata`.
+A warning means the result is usable but risky. Every warning that applies is returned, never thrown, as `{ type, message, metadata }` (`SdkWarning`): switch on `type` to read `metadata`. `message` is an English sentence for developers, like `Error.message`; a UI words and translates a warning from `type` and `metadata`. The price, slippage, fee and duration warnings are the same in `quote()`, `quotes()` and `confirm()`, and they value the output as the last swap's `toAmount`.
 
 | Type                             | Raised when                                                     | `metadata`                                                                   | Returned by                                               |
 | -------------------------------- | --------------------------------------------------------------- | ---------------------------------------------------------------------------- | --------------------------------------------------------- |

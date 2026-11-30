@@ -465,6 +465,40 @@ describe('quotes', () => {
     expectTypeOf<Sdk.QuoteEntry['warnings']>().toEqualTypeOf<Sdk.SdkWarning[]>()
   })
 
+  test("prices each Quote's output from its last swap's toAmount, not outputAmount", async () => {
+    const { RangoClient } = await loadSdk()
+    const client = new RangoClient({
+      apiKey: 'test-key',
+    })
+    httpClient.getAllRoutes.mockResolvedValue(
+      response({
+        results: [
+          {
+            ...result,
+            outputAmount: '3000',
+            swaps: [swap(), swap({ toAmount: '2400' })],
+          },
+        ],
+      }),
+    )
+
+    const quotes = (await client.quotes(ETH, USDC, '1', { req })).data.quotes
+
+    expect(quotes[0]?.warnings).toEqual([
+      {
+        type: 'HIGH_VALUE_LOSS',
+        message: "The route loses a large share of the input's USD value.",
+        metadata: {
+          inputUsdValue: 3000,
+          outputUsdValue: 2400,
+          priceImpact: -20,
+          totalFee: 0,
+          warningLevel: 'high',
+        },
+      },
+    ])
+  })
+
   test('raises HIGH_SLIPPAGE above the threshold', async () => {
     const { RangoClient } = await loadSdk()
     const client = new RangoClient({
