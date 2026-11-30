@@ -213,11 +213,12 @@ describe('execute() runs an EVM Route', () => {
 
   test('/tx/create gets the given slippage and validations with approve false, and no infiniteApprove when none was given', async () => {
     const { client } = await createExecutionClient()
-    const { data: quote } = await confirmQuote(client)
+    await confirmQuote(client)
 
     await client.execute('request-1', EXECUTION_OPTIONS)
 
-    expect(quote.slippage).toBe('1.5')
+    const view = await client.history.get('request-1')
+    expect(view?._storage.data.slippage).toBe('1.5')
     expect(httpClient.createTransaction).toHaveBeenCalledTimes(1)
     const [request] = httpClient.createTransaction.mock.calls[0] ?? []
     expect(request).toEqual({
@@ -230,6 +231,31 @@ describe('execute() runs an EVM Route', () => {
     expect(JSON.parse(JSON.stringify(request?.userSettings))).toStrictEqual({
       slippage: '1',
     })
+  })
+
+  test("the stored Route keeps the cached Quote's slippage after a second confirm", async () => {
+    const { client } = await createExecutionClient()
+    await confirmQuote(client)
+    httpClient.confirmRoute.mockResolvedValueOnce(confirmResponse('request-1'))
+    await client.confirm('request-1', SELECTED_WALLETS)
+
+    await client.execute('request-1', EXECUTION_OPTIONS)
+
+    const view = await client.history.get('request-1')
+    expect(view?._storage.data.slippage).toBe('1.5')
+  })
+
+  test('the stored Route has no slippage key when the Quote was cached without a slippage', async () => {
+    const { client } = await createExecutionClient()
+    httpClient.confirmRoute.mockResolvedValueOnce(confirmResponse('request-1'))
+    await cacheQuote(client, {}, null)
+    await client.confirm('request-1', SELECTED_WALLETS)
+
+    await client.execute('request-1', EXECUTION_OPTIONS)
+
+    const view = await client.history.get('request-1')
+    expect(view?._storage.data.requestId).toBe('request-1')
+    expect(view?._storage.data).not.toHaveProperty('slippage')
   })
 
   test('/tx/create gets the validations as given after an INSUFFICIENT_BALANCE warning', async () => {

@@ -35,12 +35,16 @@ export async function printQuotes(): Promise<QuotesResult | undefined> {
 
     for (const entry of result.data) {
       const quote = entry.data
-      const swappers = quote.swaps.map((swap) => swap.swapperId).join(' -> ')
-      const outputAmount = quote.swaps[quote.swaps.length - 1]?.toAmount
-      const tags = entry.metadata.tags.map((tag) => tag.label).join(', ')
-      console.log(
-        `${quote.requestAmount} ${quote.from.symbol} -> ${outputAmount} ${quote.to.symbol} via ${swappers}${tags ? ` [${tags}]` : ''}`,
-      )
+      if (quote.swaps.length > 0) {
+        const swappers = quote.swaps.map((swap) => swap.swapperId).join(' -> ')
+        const outputAmount = quote.swaps[quote.swaps.length - 1]?.toAmount
+        const tags = entry.metadata.tags.map((tag) => tag.label).join(', ')
+        console.log(
+          `${quote.requestAmount} ${from.symbol} -> ${outputAmount} ${to.symbol} via ${swappers}${tags ? ` [${tags}]` : ''}`,
+        )
+      } else {
+        console.log(`Quote ${entry.metadata.requestId} has no swaps.`)
+      }
       printWarnings(entry.metadata.warnings)
       if (entry.metadata.error) {
         console.log(`  Can't be confirmed: ${entry.metadata.error.type}`)

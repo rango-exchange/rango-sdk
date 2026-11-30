@@ -44,15 +44,18 @@ export function checkResponse(response: BestRouteResponse): CheckedResponse {
   return { ...response, result: checkRoutingResult(response, response.result) }
 }
 
-/*
- * A checked best-route response as the Quote the per-quote checks run on, keyed by its request ID. `validationStatus`
- * is `[]`: `quote()` sends no wallets, so only a confirm checks balances.
- */
+// A checked best-route response as the Quote the per-quote checks run on, keyed by its request ID.
 export function toKeyedQuote(slippage: string | undefined) {
   return (response: CheckedResponse): KeyedQuote => ({
     requestId: response.requestId,
-    data: toQuote(response, response.result, [], slippage),
-    metadata: { traceId: response.traceId },
+    data: toQuote(response.requestAmount, response.result),
+    metadata: {
+      traceId: response.traceId,
+      to: response.to,
+      slippage,
+      // Only a confirm checks balances.
+      validationStatus: [],
+    },
   })
 }
 
@@ -74,14 +77,14 @@ export function checkQuoteWarnings<T extends CachedQuote>(
   entry: T,
 ): T & Pick<WarnedQuote, 'warnings'> {
   const { data, metadata } = entry
-  const { originalData } = metadata
+  const { slippage, validationStatus, originalData } = metadata
   const isConfirmed = originalData !== undefined
   const priced = toPricedQuote(data)
   return {
     ...entry,
     warnings: [
-      ...getQuoteWarnings(priced, data.slippage),
-      ...getBalanceWarnings(data.validationStatus),
+      ...getQuoteWarnings(priced, slippage),
+      ...getBalanceWarnings(validationStatus),
       ...(isConfirmed
         ? [
             ...getOutputChangeWarnings(toPricedQuote(originalData), priced),

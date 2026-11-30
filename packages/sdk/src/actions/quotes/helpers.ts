@@ -52,8 +52,14 @@ export function toRouteEntry(slippage: string | undefined) {
       response.results.map((result): [string, CachedQuote] => [
         result.requestId,
         {
-          data: toQuote(response, result, [], slippage),
-          metadata: { traceId: response.traceId },
+          data: toQuote(response.requestAmount, result),
+          metadata: {
+            traceId: response.traceId,
+            to: response.to,
+            slippage,
+            // Only a confirm checks balances.
+            validationStatus: [],
+          },
         },
       ]),
     ),

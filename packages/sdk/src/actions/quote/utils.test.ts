@@ -54,13 +54,15 @@ function entry(swaps: SwapResult[]): CachedQuote {
   return {
     data: {
       requestAmount: '1',
-      from: ETH,
-      to: USDC,
       resultType: RoutingResultType.OK,
       swaps,
+    },
+    metadata: {
+      traceId: null,
+      to: USDC,
+      slippage: undefined,
       validationStatus: [],
     },
-    metadata: { traceId: null },
   }
 }
 

@@ -40,9 +40,11 @@ export async function confirmFirstQuote(quotes: QuotesResult) {
       signal: AbortSignal.timeout(TIMEOUT_MS),
     })
 
+    const fromSymbol = quote.swaps[0]?.from.symbol ?? 'unknown'
+    const toSymbol = quote.swaps.at(-1)?.to.symbol ?? 'unknown'
     const output = quote.swaps.at(-1)?.toAmount ?? 'unknown'
     console.log(
-      `Confirmed Quote ${requestId}: ${quote.requestAmount} ${quote.from.symbol} -> ${output} ${quote.to.symbol} (slippage: ${quote.slippage ?? 'none'})`,
+      `Confirmed Quote ${requestId}: ${quote.requestAmount} ${fromSymbol} -> ${output} ${toSymbol}`,
     )
     // The last warning, QUOTE_CONFIRMED, shows the Quote as first fetched next to the confirmed one.
     printWarnings(warnings, quote)

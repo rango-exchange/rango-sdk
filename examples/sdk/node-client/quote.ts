@@ -29,7 +29,7 @@ export async function printBestQuote(): Promise<QuoteResult | undefined> {
     const swappers = quote.swaps.map((swap) => swap.swapperId).join(' -> ')
     const outputAmount = quote.swaps[quote.swaps.length - 1]?.toAmount
     console.log(
-      `Best quote: ${quote.requestAmount} ${quote.from.symbol} -> ${outputAmount} ${quote.to.symbol} via ${swappers}`,
+      `Best quote: ${quote.requestAmount} ${from.symbol} -> ${outputAmount} ${to.symbol} via ${swappers}`,
     )
     printWarnings(metadata.warnings)
     // A cached request ID reads the same result again, with no request.

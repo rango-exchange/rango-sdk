@@ -60,7 +60,9 @@ const { data, metadata } = await client.quotes(
 
 `req` (`QuotesReq`) takes the request's optional fields, such as `slippage`, swapper filters and the affiliate fields.
 
-`data` has one entry per server result, in its order; one bad **Quote** never fails the call. Each entry is `{ data, metadata }`: `data` is the **Quote** (`requestAmount`, `from`, `to`, `resultType`, `swaps`, `validationStatus` and the request's `slippage`), and `metadata` holds its `requestId`, `warnings`, `scores`, `tags` and an optional `error`. An entry's `error` (the first of `NO_RESULT`, `BRIDGE_LIMIT` or `UNKNOWN_SLIPPAGE` that fails) is attached, not thrown: disable that **Quote**, since `confirm()` doesn't check it. The top-level `metadata` holds the call's `routeId` and the server's `traceId` (or `null`).
+`data` has one entry per server result, in its order; one bad **Quote** never fails the call. Each entry is `{ data, metadata }`: `data` is the **Quote** (`requestAmount`, `resultType` and `swaps`), and `metadata` holds its `requestId`, `warnings`, `scores`, `tags` and an optional `error`. An entry's `error` (the first of `NO_RESULT`, `BRIDGE_LIMIT` or `UNKNOWN_SLIPPAGE` that fails) is attached, not thrown: disable that **Quote**, since `confirm()` doesn't check it. The top-level `metadata` holds the call's `routeId` and the server's `traceId` (or `null`).
+
+A **Quote** has no fields for the requested assets or slippage, so remember them in your app. `confirm()` still uses the slippage the **Quote** was fetched with.
 
 A successful call caches every returned **Quote** by its request ID for `confirm()`, and the call's route ID; see [the cache](#the-cache). Pass a cached route ID alone to read the result again, synchronously and without a request:
 
@@ -68,7 +70,7 @@ A successful call caches every returned **Quote** by its request ID for `confirm
 const again = client.quotes(metadata.routeId) // the same QuotesResult
 ```
 
-Entries whose **Quote** the cache has dropped are left out.
+Entries whose **Quote** the cache has dropped are left out. The top-level `traceId` stays the `quotes()` call's, even after one of its **Quotes** is confirmed.
 
 - Throws (from `quotes(routeId)`, synchronously): `INVALID_INPUT` (`routeId`: `NOT_FOUND`) when the route ID isn't cached, or none of its **Quotes** are.
 
@@ -93,11 +95,11 @@ const {
 
 `selectedWallets` (`SelectedWallets`) holds each blockchain's address and the ID of the wallet that holds it. Rango gets only the addresses; the **Route** `execute()` runs keeps each Wallet ID.
 
-`req` (`ConfirmReq`) takes an optional `destination`, checked against `to`'s blockchain in the [blockchain list](#the-cache), fetched with the call's `signal` if not yet cached; a failed fetch caches nothing.
+`req` (`ConfirmReq`) takes an optional `destination`, checked against the destination asset's blockchain in the [blockchain list](#the-cache), fetched with the call's `signal` if not yet cached; a failed fetch caches nothing.
 
-`data` is the confirmed **Quote**: the confirm's `requestAmount`, `resultType`, `swaps` and `validationStatus`, with the cached **Quote**'s `from`, `to` and `slippage`. `metadata` holds its `requestId`, the confirm's `traceId` (or `null`) and its `warnings`, which end with `QUOTE_CONFIRMED`: its `metadata.originalData` holds the **Original data**, the `requestAmount`, `resultType`, `swaps` and `validationStatus` of the first fetch, so you can show what the confirm changed.
+`data` is the confirmed **Quote**: the confirm's `requestAmount`, `resultType` and `swaps`. `metadata` holds its `requestId`, the confirm's `traceId` (or `null`) and its `warnings`, which end with `QUOTE_CONFIRMED`: its `metadata.originalData` holds the **Original data**, the same three fields from the first fetch, so you can show what the confirm changed.
 
-A confirm whose checks pass replaces the cached **Quote**, so `quote(requestId)` and `quotes(routeId)` show the confirmed **Quote** and its warnings, and keeps a **Route** (the confirmed **Quote** plus your `selectedWallets`) for [`execute()`](#execute), for the last 10 confirms. Confirming the same **Quote** again replaces both and keeps the first fetch's **Original data**. A confirm that fails its checks stores nothing.
+A confirm whose checks pass replaces the cached **Quote**, so `quote(requestId)` and `quotes(routeId)` show the confirmed **Quote** and its warnings, and keeps a **Route** (the confirm's full swap plan, with your `selectedWallets` and the **Quote**'s slippage) for [`execute()`](#execute), for the last 10 confirms. `quote(requestId)` also shows the confirm's `traceId`. Confirming the same **Quote** again replaces both and keeps the first fetch's **Original data**. A confirm that fails its checks stores nothing.
 
 - Throws: `INVALID_INPUT` (`requestId`: `NOT_FOUND`, when the **Quote** isn't among the last 100 the client cached), then those of `quote()`.
 - Warnings: those of `quote()`, plus `INSUFFICIENT_BALANCE`, `EXCESSIVE_OUTPUT_AMOUNT_CHANGE` and, last, `QUOTE_CONFIRMED`.

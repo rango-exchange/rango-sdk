@@ -159,12 +159,8 @@ describe('quote', () => {
     expect(quoted).toStrictEqual({
       data: {
         requestAmount: '1',
-        from: ETH,
-        to: USDC,
         resultType: LegacySdk.RoutingResultType.OK,
         swaps: [swap()],
-        validationStatus: [],
-        slippage: '1.5',
       },
       metadata: { requestId: 'request-1', traceId: 12, warnings: [] },
     })
@@ -190,12 +186,21 @@ describe('quote', () => {
       .toEqualTypeOf<Sdk.QuotesOptions | undefined>()
   })
 
-  test('leaves the slippage key out when the req has none', async () => {
+  test('returns no slippage warnings and no extra keys when the req has no slippage, fresh or cached', async () => {
     const client = await createClient()
 
-    const { data } = await client.quote(ETH, USDC, '1')
+    const fresh = await client.quote(ETH, USDC, '1')
+    const cached = client.quote('request-1')
 
-    expect(data).not.toHaveProperty('slippage')
+    expect(fresh).toStrictEqual({
+      data: {
+        requestAmount: '1',
+        resultType: LegacySdk.RoutingResultType.OK,
+        swaps: [swap()],
+      },
+      metadata: { requestId: 'request-1', traceId: null, warnings: [] },
+    })
+    expect(cached).toStrictEqual(fresh)
   })
 
   test('never returns INSUFFICIENT_BALANCE, even when the response reports a failed balance check', async () => {
@@ -462,7 +467,7 @@ describe('quote', () => {
     httpClient.confirmRoute.mockResolvedValue(confirmResponse('request-1'))
     const {
       metadata: { requestId },
-    } = await client.quote(ETH, USDC, '1', { req })
+    } = await client.quote(ETH, USDC, '1', { req: { slippage: '6' } })
 
     const confirmed = await client.confirm(requestId, SELECTED_WALLETS, {
       req: { destination: DESTINATION },
@@ -479,7 +484,11 @@ describe('quote', () => {
       destination: DESTINATION,
     })
     expect(confirmed.metadata.requestId).toBe('request-1')
-    expect(confirmed.data.slippage).toBe('1.5')
+    expect(confirmed.metadata.warnings).toContainEqual({
+      type: 'HIGH_SLIPPAGE',
+      message: 'The slippage is above the high-slippage threshold.',
+      metadata: { slippage: '6' },
+    })
   })
 
   test('raises HIGH_FEE and LONG_DURATION at the thresholds', async () => {

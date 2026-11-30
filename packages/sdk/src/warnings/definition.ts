@@ -9,7 +9,6 @@
 import type {
   Amount,
   Asset,
-  BlockchainValidationStatus,
   RoutingResultType,
   SwapResult,
   WalletRequiredAssets,
@@ -60,7 +59,7 @@ export type RecommendedSlippage = {
 /**
  * The requested slippage is below the highest slippage any swap recommends.
  *
- * Skipped when there is no slippage (on `confirm()`, the slippage is the Quote's). Slippages are read with
+ * Skipped when there is no slippage (`confirm()` uses the slippage the Quote was fetched with). Slippages are read with
  * `parseFloat`. A swap the server flags as having no computed slippage gets the
  * `UNKNOWN_SLIPPAGE` error, and this warning can still be raised for that route, so a `quotes()` entry can carry both.
  */
@@ -74,7 +73,7 @@ export type InsufficientSlippageWarningMetadata = {
 /**
  * The requested slippage is above 5 (%) and higher than the minimum any swap requires.
  *
- * Skipped when there is no slippage (on `confirm()`, the slippage is the Quote's), and when
+ * Skipped when there is no slippage (`confirm()` uses the slippage the Quote was fetched with), and when
  * `INSUFFICIENT_SLIPPAGE` is raised.
  */
 export type HighSlippageWarningMetadata = {
@@ -101,8 +100,8 @@ export type LongDurationWarningMetadata = {
 /**
  * A wallet doesn't hold enough of an asset: one warning per asset that is short.
  *
- * It comes from the server's balance check (every `ok: false` entry of `validationStatus`, in the server's order),
- * so it appears only on a confirmed Quote: from `confirm()`, and from `quote(requestId)` and `quotes(routeId)` after it.
+ * It comes from the server's balance check (every asset whose `ok` is false, in the server's order), so it
+ * appears only on a confirmed Quote: from `confirm()`, and from `quote(requestId)` and `quotes(routeId)` after it.
  */
 export type InsufficientBalanceWarningMetadata = {
   blockchain: string
@@ -143,8 +142,6 @@ export type QuoteConfirmedWarningMetadata = {
     requestAmount: string
     resultType: RoutingResultType
     swaps: SwapResult[]
-    /** `[]` when the server sent none. */
-    validationStatus: BlockchainValidationStatus[]
   }
 }
 

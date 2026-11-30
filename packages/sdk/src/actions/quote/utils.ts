@@ -45,21 +45,14 @@ export function checkRoutingResult<T>(
   return result
 }
 
-// A server result as a Quote: the requested amount and assets, the result's type and swaps, and the slippage.
 export function toQuote(
-  request: Pick<Quote, 'requestAmount' | 'from' | 'to'>,
+  requestAmount: string,
   result: Pick<Quote, 'resultType' | 'swaps'>,
-  validationStatus: Quote['validationStatus'],
-  slippage: string | undefined,
 ): Quote {
   return {
-    requestAmount: request.requestAmount,
-    from: request.from,
-    to: request.to,
+    requestAmount,
     resultType: result.resultType,
     swaps: result.swaps,
-    validationStatus,
-    ...(slippage === undefined ? {} : { slippage }),
   }
 }
 

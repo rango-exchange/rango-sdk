@@ -35,7 +35,7 @@ export async function confirmQuote(
     httpClient,
     cache,
     destination,
-    quote.data.to.blockchain,
+    quote.metadata.to.blockchain,
     options.signal,
   )
 

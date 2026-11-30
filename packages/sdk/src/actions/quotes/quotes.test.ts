@@ -197,12 +197,8 @@ describe('quotes', () => {
 
     const quote: Sdk.Quote = {
       requestAmount: '1',
-      from: ETH,
-      to: USDC,
       resultType: LegacySdk.RoutingResultType.OK,
       swaps: [swap()],
-      validationStatus: [],
-      slippage: '1.5',
     }
     expect(quotes).toStrictEqual({
       data: [
@@ -248,11 +244,8 @@ describe('quotes', () => {
       >
     >()
     expectTypeOf<Sdk.Quote>().toEqualTypeOf<
-      Pick<LegacySdk.BestRouteResponse, 'requestAmount' | 'from' | 'to'> &
-        Pick<LegacySdk.SimulationResult, 'resultType' | 'swaps'> & {
-          validationStatus: LegacySdk.BlockchainValidationStatus[]
-          slippage?: string
-        }
+      Pick<LegacySdk.BestRouteResponse, 'requestAmount'> &
+        Pick<LegacySdk.SimulationResult, 'resultType' | 'swaps'>
     >()
   })
 
@@ -271,12 +264,11 @@ describe('quotes', () => {
 
     const { data } = await client.quotes(ETH, USDC, '1', { req })
 
-    expect(data[0]?.data.from).toBeUndefined()
-    expect(data[0]?.data.to).toBeUndefined()
+    expect(data).toHaveLength(1)
     expect(data[0]?.data.requestAmount).toBeUndefined()
   })
 
-  test("gives each Quote the response's requestAmount, from and to, and the request's slippage", async () => {
+  test("gives each Quote the response's requestAmount, and the warnings for the request's slippage", async () => {
     const { RangoClient } = await loadSdk()
     const client = new RangoClient({
       apiKey: 'test-key',
@@ -292,32 +284,18 @@ describe('quotes', () => {
     )
 
     const { data } = await client.quotes(ETH, USDC, '1', {
-      req: { ...req, slippage: '3' },
+      req: { ...req, slippage: '6' },
     })
 
     expect(data).toHaveLength(2)
     for (const entry of data) {
-      expect(entry.data).toMatchObject({
-        requestAmount: '2',
-        from: ETH,
-        to: USDC,
-        slippage: '3',
+      expect(entry.data.requestAmount).toBe('2')
+      expect(entry.metadata.warnings).toContainEqual({
+        type: 'HIGH_SLIPPAGE',
+        message: 'The slippage is above the high-slippage threshold.',
+        metadata: { slippage: '6' },
       })
     }
-  })
-
-  test('gives a Quote no slippage key when the request had no slippage', async () => {
-    const { RangoClient } = await loadSdk()
-    const client = new RangoClient({
-      apiKey: 'test-key',
-    })
-    const { slippage: _, ...withoutSlippage } = req
-
-    const quotes = (
-      await client.quotes(ETH, USDC, '1', { req: withoutSlippage })
-    ).data
-
-    expect(quotes[0]?.data).not.toHaveProperty('slippage')
   })
 
   test('a Quote has no error, warnings, request ID, output amount, scores, tags or wallet fields', () => {
@@ -643,7 +621,23 @@ describe('quotes', () => {
       await client.quotes(ETH, USDC, '1', { req: withoutSlippage })
     ).data
 
-    expect(quotes[0]?.metadata.warnings).toEqual([])
+    expect(quotes).toStrictEqual([
+      {
+        data: {
+          requestAmount: '1',
+          resultType: LegacySdk.RoutingResultType.OK,
+          swaps: [
+            swap({ recommendedSlippage: { error: false, slippage: '2' } }),
+          ],
+        },
+        metadata: {
+          requestId: 'request-1',
+          warnings: [],
+          scores: [{ preferenceType: 'FEE', score: 90 }],
+          tags: [{ label: 'Recommended', value: 'RECOMMENDED' }],
+        },
+      },
+    ])
   })
 
   test('attaches NO_RESULT without a diagnosis message to a Quote with no swaps', async () => {
@@ -1309,7 +1303,6 @@ describe('quotes(routeId)', () => {
     const client = new RangoClient({ apiKey: 'test-key' })
     httpClient.getAllRoutes.mockResolvedValueOnce(
       response({
-        to: { ...USDC },
         results: [
           {
             ...result,
@@ -1328,8 +1321,7 @@ describe('quotes(routeId)', () => {
       if (!entry) {
         throw new Error('quotes() returned no entry')
       }
-      entry.data.to.blockchain = 'X'
-      entry.data.slippage = '99'
+      entry.data.requestAmount = '99'
       const [firstSwap] = entry.data.swaps
       if (firstSwap) {
         firstSwap.toAmount = '0'

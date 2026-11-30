@@ -4,6 +4,7 @@ import type {
   SdkWarning,
 } from '../../warnings/mod.js'
 import type {
+  Asset,
   BestRouteResponse,
   BlockchainValidationStatus,
   MultiRouteRequest,
@@ -49,22 +50,22 @@ export type QuoteResult = Result<
 export type CheckedResponse = BestRouteResponse & { result: SimulationResult }
 
 /**
- * A priced swap option: the `data` of a `quote()` or `confirm()` result and of each `quotes()` entry, cached by its
- * request ID. A confirm replaces the cached Quote with the confirmed one.
- * The output amount is the last swap's `toAmount`.
+ * A priced swap option; its output amount is the last swap's `toAmount`.
+ * `requestAmount` can differ from the first swap's `fromAmount`, which the server truncates to the source token's decimals.
+ *
+ * @see https://github.com/rango-exchange/rango-sdk/blob/main/packages/sdk/README.md#quotes
  */
-export type Quote = Pick<BestRouteResponse, 'requestAmount' | 'from' | 'to'> &
-  Pick<SimulationResult, 'resultType' | 'swaps'> & {
-    /** `[]` when the server sends none. */
-    validationStatus: BlockchainValidationStatus[]
-    slippage?: string
-  }
+export type Quote = Pick<BestRouteResponse, 'requestAmount'> &
+  Pick<SimulationResult, 'resultType' | 'swaps'>
 
 // `originalData` is set once the Quote is confirmed: its first-fetched values, which every later confirm keeps.
 export type CachedQuote = Result<
   Quote,
   {
     traceId: number | null
+    to: Asset
+    slippage: string | undefined
+    validationStatus: BlockchainValidationStatus[]
     originalData?: QuoteConfirmedWarningMetadata['originalData']
   }
 >

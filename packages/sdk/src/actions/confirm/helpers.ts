@@ -53,39 +53,28 @@ export function checkResponse(response: ConfirmRouteResponse): CheckedResponse {
 }
 
 /*
- * The confirmed Quote: the confirm response's amount, swaps and validation status, with the cached Quote's `from`,
- * `to` and `slippage`. Its original data is the cached Quote's when it was confirmed before, else the cached Quote's
- * own fields, so the first fetch always wins. It carries the Route, the confirmed result plus the selected wallets.
+ * The confirmed Quote: the confirm response's amount, swaps and validation status, with the `to` and `slippage` cached
+ * for the Quote. It carries the Route, the confirmed result plus the selected wallets and the slippage.
  */
 export function toConfirmedQuote(
   requestId: string,
-  cached: CachedQuote,
+  quote: CachedQuote,
   selectedWallets: SelectedWallets,
 ) {
   return ({ traceId, route }: CheckedResponse): ConfirmedQuote => {
-    const quote = cached.data
+    const { to, slippage, originalData } = quote.metadata
     return {
       requestId,
-      data: toQuote(
-        {
-          requestAmount: route.requestAmount,
-          from: quote.from,
-          to: quote.to,
-        },
-        route.result,
-        route.validationStatus ?? [],
-        quote.slippage,
-      ),
+      data: toQuote(route.requestAmount, route.result),
       metadata: {
         traceId,
-        originalData: cached.metadata.originalData ?? {
-          requestAmount: quote.requestAmount,
-          resultType: quote.resultType,
-          swaps: quote.swaps,
-          validationStatus: quote.validationStatus,
-        },
+        to,
+        slippage,
+        validationStatus: route.validationStatus ?? [],
+        // The first fetch stays the original data, even after a second confirm.
+        originalData: originalData ?? quote.data,
       },
-      route: toRoute(route, selectedWallets, quote.slippage),
+      route: toRoute(route, selectedWallets, slippage),
     }
   }
 }
