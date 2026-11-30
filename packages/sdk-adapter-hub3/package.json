@@ -1,6 +1,6 @@
 {
   "name": "@rango-dev/sdk-adapter-hub3",
-  "version": "0.0.1",
+  "version": "0.0.2-next.0",
   "description": "Hub3 wallet adapters for the Rango Exchange SDK",
   "license": "GPL-3.0",
   "author": "rango.exchange",
@@ -85,7 +85,7 @@
     "@hub3js/tron": "^1.0.0",
     "@hub3js/tvm": "^0.6",
     "@hub3js/xrpl": "^0.6",
-    "@rango-dev/sdk": "^0.0.1-next.1",
+    "@rango-dev/sdk": "^0.0.1-next.2",
     "@stellar/stellar-sdk": "^15.0.1",
     "caip": "^1.1.1",
     "xrpl": "^4.2.0"
@@ -136,7 +136,7 @@
     "@hub3js/tron": "^1.0.0",
     "@hub3js/tvm": "^0.6",
     "@hub3js/xrpl": "^0.6",
-    "@rango-dev/sdk": "0.0.1-next.1",
+    "@rango-dev/sdk": "^0.0.1-next.2",
     "@stellar/stellar-sdk": "^15.0.1",
     "@total-typescript/shoehorn": "^0.1.2",
     "caip": "^1.1.1",
