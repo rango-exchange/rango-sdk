@@ -38,11 +38,6 @@ export async function fetchQuotes(
     .catch((cause: unknown) => throwRequestError(cause, options.signal))
 }
 
-/*
- * The entries of an earlier `quotes()` call, rebuilt from the cache and run through the per-quote checks again.
- * Skips the Quotes evicted since. Throws synchronously: INVALID_INPUT `NOT_FOUND` for an unknown route ID, or one
- * whose Quotes are all evicted.
- */
 export function readQuotes(
   cache: Cache<CacheSchema>,
   routeId: string,

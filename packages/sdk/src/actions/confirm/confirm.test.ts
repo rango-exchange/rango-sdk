@@ -84,7 +84,7 @@ function response(
   }
 }
 
-// The QUOTE_CONFIRMED Warning of a confirmed Quote, by default one `cacheQuote` cached with no overrides.
+// The defaults match the Quote `cacheQuote` caches without overrides.
 function quoteConfirmed(
   original: Partial<Sdk.QuoteConfirmedWarningMetadata['originalData']> = {},
 ): Sdk.SdkWarning<'QUOTE_CONFIRMED'> {
@@ -210,7 +210,6 @@ describe('confirm', () => {
   })
 
   test('throws NOT_FOUND without sending a request for the oldest Quote once 100 newer ones are cached, and confirms the one after it', async () => {
-    // How many Quotes the client keeps.
     const KEPT_QUOTES = 100
     const client = await createClient()
     await cacheQuote(client, { routeId: 'route-oldest', requestId: 'oldest' })
@@ -682,7 +681,7 @@ describe('confirm', () => {
   test('a second confirm keeps the first Original data, and measures the output change against it', async () => {
     const client = await createClient()
     await cacheQuote(client)
-    // Each confirm drops the output by under 1%, below the -1% threshold for a 3000 USD input on its own.
+    // Each drop is under 1%, but both together pass it.
     const confirmWith = (toAmount: string) =>
       httpClient.confirmRoute.mockResolvedValueOnce(
         response({

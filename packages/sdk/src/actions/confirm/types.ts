@@ -16,7 +16,6 @@ export type ConfirmOptions = {
   signal?: AbortSignal
 }
 
-// A confirm response whose whole-response check passed: its trace ID, and its `result` with a routing result.
 export type CheckedResponse = {
   traceId: number | null
   route: Omit<NonNullable<ConfirmRouteResponse['result']>, 'result'> & {
@@ -24,5 +23,4 @@ export type CheckedResponse = {
   }
 }
 
-// The confirmed Quote on its way through the pipeline, with the Route `execute()` will run.
 export type ConfirmedQuote = KeyedQuote & { route: Route }

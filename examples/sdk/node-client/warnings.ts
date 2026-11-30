@@ -2,12 +2,11 @@ import type { Quote, SdkWarning } from '@rango-dev/sdk'
 
 const SECONDS_PER_MINUTE = 60
 
-// A Quote's amounts in one line: its input amount and its last swap's output amount.
 function describeAmounts(quote: Pick<Quote, 'requestAmount' | 'swaps'>) {
   return `${quote.requestAmount} in, ${quote.swaps.at(-1)?.toAmount ?? 'unknown'} out`
 }
 
-// Pass the Quote the Warnings came with, so QUOTE_CONFIRMED can show it next to its original data.
+// Pass the Quote to compare it with QUOTE_CONFIRMED's original data.
 export function describeWarning(warning: SdkWarning, quote?: Quote): string {
   switch (warning.type) {
     case 'HIGH_VALUE_LOSS': {
@@ -37,7 +36,6 @@ export function describeWarning(warning: SdkWarning, quote?: Quote): string {
       return `Not enough ${asset.symbol} on ${blockchain} (${reason}): needs ${required.amount}, has ${current.amount} (decimals: ${required.decimals}).`
     }
     case 'QUOTE_CONFIRMED': {
-      // The original data is the Quote as the first fetch returned it: the before view of what the confirm changed.
       const before = describeAmounts(warning.metadata.originalData)
       return quote
         ? `Confirmed. Before: ${before}. After: ${describeAmounts(quote)}.`

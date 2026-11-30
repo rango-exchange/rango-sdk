@@ -98,10 +98,8 @@ export type LongDurationWarningMetadata = {
 }
 
 /**
- * A wallet doesn't hold enough of an asset: one warning per asset that is short.
- *
- * It comes from the server's balance check (every asset whose `ok` is false, in the server's order), so it
- * appears only on a confirmed Quote: from `confirm()`, and from `quote(requestId)` and `quotes(routeId)` after it.
+ * A wallet doesn't hold enough of an asset; only a confirm checks balances.
+ * One warning per asset that is short, in the server's order.
  */
 export type InsufficientBalanceWarningMetadata = {
   blockchain: string
@@ -116,7 +114,6 @@ export type InsufficientBalanceWarningMetadata = {
 
 /**
  * The confirmed output is worth much less than the output of the Quote's original data, the first fetch's.
- * It appears only on a confirmed Quote: from `confirm()`, and from `quote(requestId)` and `quotes(routeId)` after it.
  *
  * Raised when `percentageChange` is at or below `-1` with an original input of at least 1000 USD, or at or below `-2`
  * with at least 500. The input value is the original data's. Skipped when a USD value can't be computed, and when the
@@ -129,15 +126,9 @@ export type ExcessiveOutputAmountChangeWarningMetadata = {
   percentageChange: number
 }
 
-/**
- * The Quote is confirmed. It's on every confirmed Quote, last in its Warnings: from `confirm()`, and from
- * `quote(requestId)` and `quotes(routeId)` after it. A Quote that was never confirmed has none.
- */
+/** Marks a confirmed Quote; always its last Warning. */
 export type QuoteConfirmedWarningMetadata = {
-  /**
-   * The Quote's original data: these fields as the first fetch (`quote()` or `quotes()`) returned them, kept by every
-   * later confirm, so the app can show what the confirm changed.
-   */
+  /** The Quote as first fetched, kept by every later confirm. */
   originalData: {
     requestAmount: string
     resultType: RoutingResultType

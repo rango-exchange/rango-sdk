@@ -80,13 +80,10 @@ export class RangoClient {
   /**
    * A cached Quote, without a request.
    *
-   * It finds a Quote cached by `quote()` or `quotes()`, and runs it through the same checks as a fresh call. The
-   * client keeps the last 100 Quotes.
-   *
    * @param requestId - The `metadata.requestId` of a `quote()` result or a `quotes()` entry.
-   * @returns `data`: the Quote. `metadata`: its `requestId`, the `traceId` of the request that fetched it, and its
-   * `warnings`.
-   * @throws {@link SdkError} Synchronously, when the request ID isn't cached or the cached Quote fails its checks.
+   * @returns `data`: the Quote. `metadata`: its `requestId`, its `warnings`, and the `traceId` of its fetch or its
+   * latest confirm.
+   * @throws {@link SdkError}
    * @example
    * ```ts
    * const again = client.quote(metadata.requestId) // the same QuoteResult
@@ -97,11 +94,7 @@ export class RangoClient {
   /**
    * The best Quote for a swap, without a wallet.
    *
-   * It takes the same arguments as `quotes()`. It doesn't check balances; `confirm()` does. A successful call caches
-   * its Quote by request ID, for `confirm()` and `quote(requestId)`.
-   *
-   * @returns `data`: the Quote. `metadata`: its `requestId`, the `/routing/best` `traceId` and the `warnings` that
-   * apply.
+   * @returns `data`: the Quote. `metadata`: its `requestId`, `warnings` and `/routing/best` `traceId`.
    * @throws {@link SdkError}
    * @example
    * ```ts
@@ -131,13 +124,10 @@ export class RangoClient {
   /**
    * The entries of an earlier `quotes()` call, from the cache, without a request.
    *
-   * Each entry shows its current cached Quote, run through the same checks as a fresh call. Quotes evicted since
-   * are skipped. The client keeps the last 10 route IDs and the last 100 Quotes.
-   *
    * @param routeId - The `metadata.routeId` of a result one of this client's `quotes()` calls returned.
    * @returns `data`: one entry per cached Quote, in the server's order. `metadata`: the route ID and the
    * `/routing/bests` trace ID.
-   * @throws {@link SdkError} Synchronously, when the route ID isn't cached or none of its Quotes are.
+   * @throws {@link SdkError}
    * @example
    * ```ts
    * const again = client.quotes(metadata.routeId) // the same QuotesResult
@@ -148,11 +138,8 @@ export class RangoClient {
   /**
    * Every available Quote for a swap, without a wallet.
    *
-   * Each successful call caches its Quotes by request ID, for `confirm()`, and its route ID, for `quotes(routeId)`.
-   *
-   * @returns `data`: one entry per server result, in the server's order, each with its Quote in `data` and its
-   * `requestId`, `warnings`, `scores`, `tags` and any `error` in `metadata`. An entry's `error` is attached, not
-   * thrown. `metadata`: the `routeId` and `traceId`.
+   * @returns `data`: one entry per server result, in the server's order, each with its Quote in `data` and any
+   * `error` attached in `metadata`, not thrown. `metadata`: the `routeId` and `traceId`.
    * @throws {@link SdkError}
    * @example
    * ```ts
@@ -189,15 +176,9 @@ export class RangoClient {
   /**
    * Confirms the cached Quote with this request ID for the user's wallets, and returns the confirmed Quote.
    *
-   * A set `req.destination` is checked against the cached blockchain list, fetched on first need. The server is
-   * called even when the cached Quote's own checks fail. A confirm whose checks pass replaces the cached Quote, so
-   * `quote(requestId)` and `quotes(routeId)` show it, and keeps its Route for `execute()`, for the last 10 confirms;
-   * confirming the same Quote again replaces both. A confirm that fails its checks stores nothing.
-   *
-   * @param requestId - The `metadata.requestId` of a `quote()` result or a `quotes()` entry. The client keeps the
-   * last 100 Quotes.
-   * @returns `data`: the confirmed Quote. `metadata`: its `requestId`, the confirm's `traceId` and the `warnings`
-   * that apply, the last of which holds the first fetch's values as the Quote's original data.
+   * @param requestId - The `metadata.requestId` of a `quote()` result or a `quotes()` entry.
+   * @returns `data`: the confirmed Quote. `metadata`: its `requestId`, the confirm's `traceId`, and its `warnings`,
+   * the last of which holds the original data.
    * @throws {@link SdkError}
    * @example
    * ```ts

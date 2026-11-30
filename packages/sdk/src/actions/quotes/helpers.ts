@@ -22,7 +22,6 @@ import {
 
 import { MAX_CACHED_ROUTES } from './constants.js'
 
-// The whole-response check: REQUEST_FAILED for a server error, NO_RESULT with the first diagnosis message for no results.
 export function checkResponse(
   response: MultiRouteResponse,
 ): MultiRouteResponse {
@@ -33,10 +32,6 @@ export function checkResponse(
   return response
 }
 
-/*
- * The call as the pipeline carries it: its `routes` value, with each entry's request ID, scores and tags in the
- * server's order, and each server result as the Quote the per-quote checks run on, by request ID.
- */
 export function toRouteEntry(slippage: string | undefined) {
   return (response: MultiRouteResponse): RouteEntry => ({
     routeId: response.routeId,
@@ -66,10 +61,6 @@ export function toRouteEntry(slippage: string | undefined) {
   })
 }
 
-/*
- * A copy of an earlier `quotes()` call from the cache, without the Quotes evicted since. INVALID_INPUT `NOT_FOUND`
- * for an unknown route ID, or one whose Quotes are all evicted.
- */
 export function getCachedRouteEntry(
   cache: Cache<CacheSchema>,
   routeId: string,
@@ -117,10 +108,7 @@ export function checkQuotesWarnings(
   return { ...value, warnings }
 }
 
-/*
- * Writes every Quote to `quotes`, failing ones included, then the call to `routes`, each as a clone, and passes the
- * call on unchanged.
- */
+// Failing Quotes are cached too, since they can still be confirmed.
 export function cacheQuotes(cache: Cache<CacheSchema>) {
   return (value: WarnedRouteEntry): WarnedRouteEntry => {
     for (const [requestId, cached] of value.quotes) {

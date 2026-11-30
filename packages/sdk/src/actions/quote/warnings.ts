@@ -23,7 +23,6 @@ import {
 
 import { getMinRequiredSlippage } from './utils.js'
 
-// The amounts and swaps of a Quote that its price Warnings read.
 export type PricedQuote = Pick<SimulationResult, 'outputAmount' | 'swaps'> & {
   requestAmount: string
 }
@@ -61,7 +60,7 @@ export function getBalanceWarnings(
   )
 }
 
-// Compares the confirmed Quote's USD output with its original data's. The input value is the original data's.
+// The input value is the original data's.
 export function getOutputChangeWarnings(
   original: PricedQuote,
   confirmed: PricedQuote,

@@ -18,10 +18,7 @@ import {
   toConfirmedQuote,
 } from './helpers.js'
 
-/*
- * The cached Quote's own checks aren't run before the request, so a Quote that failed them can still be confirmed.
- * Only a confirm whose checks pass is stored: its Quote replaces the cached one, and its Route is kept for `execute()`.
- */
+// The cached Quote isn't checked first, so one that failed its checks can still be confirmed.
 export async function confirmQuote(
   state: ClientState,
   requestId: string,

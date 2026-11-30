@@ -47,7 +47,6 @@ function response(overrides: Partial<LegacySdk.BestRouteResponse> = {}) {
   } satisfies LegacySdk.BestRouteResponse
 }
 
-// A wallet short on its fee, as a server's balance check reports it.
 const shortOnFee = {
   asset: ETH,
   requiredAmount: { amount: '2000000000000000000', decimals: 18 },
@@ -69,7 +68,6 @@ const failedBalance: LegacySdk.BlockchainValidationStatus[] = [
   },
 ]
 
-// Checks that a cached read throws, synchronously, an SdkError with these fields.
 async function expectThrownSync(read: () => unknown, expected: object) {
   const { SdkError } = await loadSdk()
   expect(read).toThrow(SdkError)
@@ -378,7 +376,7 @@ describe('quote', () => {
       },
     ])
     expect(httpClient.getBestRoute).not.toHaveBeenCalled()
-    // Never called: only their return types are checked.
+    // Never called: only the return types are checked.
     const read = () => client.quote('request-1')
     const fetch = async () => client.quote(ETH, USDC, '1')
     expectTypeOf(read).returns.toEqualTypeOf<Sdk.QuoteResult>()

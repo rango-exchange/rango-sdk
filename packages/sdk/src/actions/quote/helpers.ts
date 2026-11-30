@@ -23,7 +23,6 @@ import {
   getQuoteWarnings,
 } from './warnings.js'
 
-// A copy of the cached Quote with this request ID. INVALID_INPUT `NOT_FOUND` when none is cached.
 export function getCachedQuote(
   cache: Cache<CacheSchema>,
   requestId: string,
@@ -39,12 +38,10 @@ export function getCachedQuote(
   return structuredClone(cached)
 }
 
-// The whole-response check: REQUEST_FAILED for a server error, NO_RESULT with the first diagnosis message for no result.
 export function checkResponse(response: BestRouteResponse): CheckedResponse {
   return { ...response, result: checkRoutingResult(response, response.result) }
 }
 
-// A checked best-route response as the Quote the per-quote checks run on, keyed by its request ID.
 export function toKeyedQuote(slippage: string | undefined) {
   return (response: CheckedResponse): KeyedQuote => ({
     requestId: response.requestId,
@@ -59,7 +56,6 @@ export function toKeyedQuote(slippage: string | undefined) {
   })
 }
 
-// The per-quote Errors: NO_RESULT, with no diagnosis message, for no swaps; then the swap checks.
 export function checkQuoteError<T extends CachedQuote>(entry: T): T {
   const { swaps } = entry.data
   if (swaps.length === 0) {
@@ -69,10 +65,6 @@ export function checkQuoteError<T extends CachedQuote>(entry: T): T {
   return entry
 }
 
-/*
- * The per-quote Warnings: the price, slippage, fee and duration Warnings, then INSUFFICIENT_BALANCE, then, for a
- * confirmed entry (one with original data), EXCESSIVE_OUTPUT_AMOUNT_CHANGE and QUOTE_CONFIRMED.
- */
 export function checkQuoteWarnings<T extends CachedQuote>(
   entry: T,
 ): T & Pick<WarnedQuote, 'warnings'> {
@@ -95,7 +87,6 @@ export function checkQuoteWarnings<T extends CachedQuote>(
   }
 }
 
-// The output amount is the last swap's `toAmount`.
 function toPricedQuote(
   quote: Pick<Quote, 'requestAmount' | 'swaps'>,
 ): PricedQuote {
@@ -107,7 +98,6 @@ function toPricedQuote(
   }
 }
 
-// Writes a clone of the Quote to `quotes`, under its request ID, and passes it on unchanged.
 export function cacheQuote(cache: Cache<CacheSchema>) {
   return <T extends KeyedQuote>(entry: T): T => {
     const cached: CachedQuote = { data: entry.data, metadata: entry.metadata }
@@ -124,7 +114,6 @@ export function cacheQuote(cache: Cache<CacheSchema>) {
   }
 }
 
-// A Quote whose per-quote checks passed, as a result with its Warnings.
 export function generateResult(entry: WarnedQuote): QuoteResult {
   return {
     data: entry.data,

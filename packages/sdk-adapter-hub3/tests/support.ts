@@ -868,10 +868,7 @@ export async function confirmQuote(
   return client.confirm(requestId, SELECTED_WALLETS, options)
 }
 
-/*
- * The Route `confirmQuote` keeps for `execute()`, and so the ExecutionRecord's `data`: the confirm answer for these
- * swaps, with the selected wallets and the cached Quote's slippage.
- */
+// The Route confirmQuote keeps, and so the ExecutionRecord's data.
 export function buildExpectedRoute(
   requestId = 'request-1',
   swaps: Sdk.SwapResult[] = [swap()],

@@ -11,7 +11,7 @@ import type {
   SimulationResult,
 } from 'rango-sdk'
 
-// `from`, `to` and `amount` are `quote()` and `quotes()` arguments, so they can't be given twice.
+// `from`, `to` and `amount` are arguments, so they can't be given twice.
 export type QuotesReq = Omit<MultiRouteRequest, 'from' | 'to' | 'amount'>
 
 export type QuotesOptions = {
@@ -34,19 +34,22 @@ export type RouteResponse = Omit<
   result: SimulationResult
 }
 
-// A confirmed Quote plus the selected wallets, kept for `execute()`; the ExecutionRecord carries it.
+// Kept for execute(), which stores it in the ExecutionRecord.
 export type Route = RouteResponse & {
   selectedWallets: SelectedWallets
   slippage?: string
 }
 
-/** What `quote()` and `confirm()` return: the Quote, and its request ID, trace ID and Warnings. */
+/**
+ * What `quote()` and `confirm()` return.
+ *
+ * @see https://github.com/rango-exchange/rango-sdk/blob/main/packages/sdk/README.md#quote
+ */
 export type QuoteResult = Result<
   Quote,
   { requestId: string; traceId: number | null; warnings: SdkWarning[] }
 >
 
-// A best-route response whose whole-response check passed: it has a result.
 export type CheckedResponse = BestRouteResponse & { result: SimulationResult }
 
 /**
@@ -58,7 +61,7 @@ export type CheckedResponse = BestRouteResponse & { result: SimulationResult }
 export type Quote = Pick<BestRouteResponse, 'requestAmount'> &
   Pick<SimulationResult, 'resultType' | 'swaps'>
 
-// `originalData` is set once the Quote is confirmed: its first-fetched values, which every later confirm keeps.
+// `originalData` is the first fetch's, kept by every later confirm.
 export type CachedQuote = Result<
   Quote,
   {
@@ -70,8 +73,6 @@ export type CachedQuote = Result<
   }
 >
 
-// A cached Quote on its way through a method's pipeline, with the request ID it is cached under.
 export type KeyedQuote = CachedQuote & { requestId: string }
 
-// A keyed Quote whose per-quote checks passed, with its Warnings.
 export type WarnedQuote = KeyedQuote & { warnings: SdkWarning[] }

@@ -70,7 +70,7 @@ A successful call caches every returned **Quote** by its request ID for `confirm
 const again = client.quotes(metadata.routeId) // the same QuotesResult
 ```
 
-Entries whose **Quote** the cache has dropped are left out. The top-level `traceId` stays the `quotes()` call's, even after one of its **Quotes** is confirmed.
+Each entry shows its current cached **Quote**, run through the same checks as a fresh call. Entries whose **Quote** the cache has dropped are left out. The top-level `traceId` stays the `quotes()` call's, even after one of its **Quotes** is confirmed.
 
 - Throws (from `quotes(routeId)`, synchronously): `INVALID_INPUT` (`routeId`: `NOT_FOUND`) when the route ID isn't cached, or none of its **Quotes** are.
 
@@ -121,6 +121,8 @@ A successful call caches the **Quote** by its request ID, for `confirm()`; see [
 ```ts
 const again = client.quote(metadata.requestId) // the same QuoteResult
 ```
+
+It runs the same checks as a fresh call.
 
 - Throws (from `quote(requestId)`, synchronously): `INVALID_INPUT` (`requestId`: `NOT_FOUND`) when the request ID isn't cached; or `NO_RESULT`, `BRIDGE_LIMIT` or `UNKNOWN_SLIPPAGE` when the cached **Quote** fails its checks.
 - Throws: `INVALID_INPUT`, `REQUEST_CANCELED`, `NO_RESULT`, `BAD_REQUEST`, `UNAUTHORIZED`, `FORBIDDEN`, `NOT_FOUND`, `TOO_MANY_REQUESTS`, `SERVER_ERROR`, `REQUEST_FAILED`, `BRIDGE_LIMIT`, `UNKNOWN_SLIPPAGE`.

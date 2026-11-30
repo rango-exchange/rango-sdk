@@ -44,10 +44,6 @@ export async function fetchQuote(
     .catch((cause: unknown) => throwRequestError(cause, options.signal))
 }
 
-/*
- * The cached Quote with this request ID, run through the per-quote checks again. Throws synchronously:
- * INVALID_INPUT `NOT_FOUND` for an unknown request ID, or the Error of a Quote whose checks fail.
- */
 export function readQuote(
   cache: Cache<CacheSchema>,
   requestId: string,

@@ -27,7 +27,7 @@ const req: QuotesReq = { slippage: '1.0', ...affiliate }
 
 export async function printQuotes(): Promise<QuotesResult | undefined> {
   try {
-    // The client caches each returned Quote by its request ID, for confirm(), and the result by `metadata.routeId`.
+    // Cached by request ID, for confirm().
     const result = await client.quotes(from, to, '0.1', {
       req,
       signal: AbortSignal.timeout(TIMEOUT_MS),
@@ -50,7 +50,7 @@ export async function printQuotes(): Promise<QuotesResult | undefined> {
         console.log(`  Can't be confirmed: ${entry.metadata.error.type}`)
       }
     }
-    // A cached route ID reads the same result again, with no request.
+    // Reads the cache, with no request.
     return client.quotes(result.metadata.routeId)
   } catch (error) {
     if (!(error instanceof SdkError)) {

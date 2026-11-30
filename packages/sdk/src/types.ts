@@ -27,18 +27,20 @@ export type LegacyClient = Pick<
   | 'reportFailure'
 >
 
-/** What the quote methods return: the result in `data`, and what is known about the call in `metadata`. */
+/**
+ * The `{ data, metadata }` shape the quote methods return.
+ *
+ * @see https://github.com/rango-exchange/rango-sdk/blob/main/packages/sdk/README.md#methods
+ */
 export type Result<T, M> = { data: T; metadata: M }
 
-// What a client caches, one value per slot. Private: read only through the SDK's methods, always as a copy.
+// Private: read only through the SDK's methods, which never return a cached object itself.
 export type CacheSchema = {
-  // Quotes by request ID, for the last 100 cached.
   quotes: ReadonlyMap<string, CachedQuote>
-  // `quotes()` calls by route ID, for the last 10.
   routes: ReadonlyMap<string, RouteMetadata>
-  // The Route of each confirm by request ID, for the last 10 confirms, each dropped once `execute()` stores it.
+  // Each is dropped once execute() stores it.
   confirmed: ReadonlyMap<string, Route>
-  // The blockchain list a destination is checked against, fetched on first need and never refetched.
+  // Never refetched.
   blockchains: readonly BlockchainMeta[]
 }
 

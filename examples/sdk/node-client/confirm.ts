@@ -29,10 +29,7 @@ export async function confirmFirstQuote(quotes: QuotesResult) {
   }
 
   try {
-    /*
-     * confirm() reads the Quote by its request ID from the last 100 Quotes the client cached, and replaces it with the
-     * confirmed one, so quote(requestId) now returns this same QuoteResult.
-     */
+    // The confirmed Quote replaces the cached one.
     const {
       data: quote,
       metadata: { requestId, warnings },
@@ -46,7 +43,6 @@ export async function confirmFirstQuote(quotes: QuotesResult) {
     console.log(
       `Confirmed Quote ${requestId}: ${quote.requestAmount} ${fromSymbol} -> ${output} ${toSymbol}`,
     )
-    // The last warning, QUOTE_CONFIRMED, shows the Quote as first fetched next to the confirmed one.
     printWarnings(warnings, quote)
   } catch (error) {
     if (!(error instanceof SdkError)) {

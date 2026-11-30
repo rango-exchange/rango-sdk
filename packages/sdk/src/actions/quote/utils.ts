@@ -25,10 +25,6 @@ import {
   throwRequestError,
 } from '../../errors/mod.js'
 
-/*
- * The whole-response check of a routing response: REQUEST_FAILED for a server error, then NO_RESULT, with the first
- * diagnosis message when there is one, for a missing `result`. Returns the result.
- */
 export function checkRoutingResult<T>(
   response: { error?: string | null; diagnosisMessages?: string[] | null },
   result: T | null | undefined,
@@ -182,7 +178,6 @@ export function getMinRequiredSlippage(swaps: SwapResult[]): string | null {
   )
 }
 
-// The swap checks: BRIDGE_LIMIT for the first swap outside its limits, then UNKNOWN_SLIPPAGE.
 export function validateSwaps(swaps: SwapResult[]): void {
   for (const swap of swaps) {
     const brokenLimit = getBrokenLimit(swap)

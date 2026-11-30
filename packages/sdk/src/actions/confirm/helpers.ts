@@ -29,10 +29,6 @@ export function buildConfirmRouteRequest(
   }
 }
 
-/*
- * The whole-response check: REQUEST_FAILED for a failed confirm, NO_RESULT for no result, and NO_RESULT with the first
- * diagnosis message for no routing result.
- */
 export function checkResponse(response: ConfirmRouteResponse): CheckedResponse {
   if (!response.ok || response.error) {
     throw new SdkError(
@@ -52,10 +48,6 @@ export function checkResponse(response: ConfirmRouteResponse): CheckedResponse {
   }
 }
 
-/*
- * The confirmed Quote: the confirm response's amount, swaps and validation status, with the `to` and `slippage` cached
- * for the Quote. It carries the Route, the confirmed result plus the selected wallets and the slippage.
- */
 export function toConfirmedQuote(
   requestId: string,
   quote: CachedQuote,
@@ -79,10 +71,6 @@ export function toConfirmedQuote(
   }
 }
 
-/*
- * Writes a clone of the confirmed Quote to `quotes`, and a clone of its Route to `confirmed` for `execute()`, both
- * under its request ID, and passes it on unchanged.
- */
 export function cacheConfirmedQuote(cache: Cache<CacheSchema>) {
   return <T extends ConfirmedQuote>(entry: T): T => {
     cacheQuote(cache)(entry)

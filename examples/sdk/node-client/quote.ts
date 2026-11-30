@@ -20,7 +20,7 @@ const req: QuotesReq = { slippage: '1.0', ...affiliate }
 
 export async function printBestQuote(): Promise<QuoteResult | undefined> {
   try {
-    // The client caches the Quote by its request ID, for confirm().
+    // Cached by request ID, for confirm().
     const { data: quote, metadata } = await client.quote(from, to, '0.1', {
       req,
       signal: AbortSignal.timeout(TIMEOUT_MS),
@@ -32,7 +32,7 @@ export async function printBestQuote(): Promise<QuoteResult | undefined> {
       `Best quote: ${quote.requestAmount} ${from.symbol} -> ${outputAmount} ${to.symbol} via ${swappers}`,
     )
     printWarnings(metadata.warnings)
-    // A cached request ID reads the same result again, with no request.
+    // Reads the cache, with no request.
     return client.quote(metadata.requestId)
   } catch (error) {
     if (!(error instanceof SdkError)) {

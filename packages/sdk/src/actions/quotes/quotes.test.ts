@@ -1113,7 +1113,6 @@ describe('quotes', () => {
 })
 
 describe('quotes(routeId)', () => {
-  // How many route IDs and Quotes the client keeps.
   const KEPT_ROUTES = 10
   const KEPT_QUOTES = 100
 
@@ -1122,7 +1121,6 @@ describe('quotes(routeId)', () => {
     resetHttpClient()
   })
 
-  // Answers the next `quotes()` call with these request IDs under this route ID.
   function answerWith(routeId: string, requestIds: string[]) {
     httpClient.getAllRoutes.mockResolvedValueOnce(
       response({
@@ -1136,7 +1134,6 @@ describe('quotes(routeId)', () => {
     return quotes.data.map((entry) => entry.metadata.requestId)
   }
 
-  // Checks that a cached read throws INVALID_INPUT routeId NOT_FOUND synchronously.
   async function expectRouteNotFound(read: () => unknown) {
     const { SdkError } = await loadSdk()
     expect(read).toThrow(SdkError)
@@ -1184,7 +1181,7 @@ describe('quotes(routeId)', () => {
       type: 'BRIDGE_LIMIT',
     })
     expect(httpClient.getAllRoutes).not.toHaveBeenCalled()
-    // Never called: only their return types are checked.
+    // Never called: only the return types are checked.
     const read = () => client.quotes('route-1')
     const fetch = async () => client.quotes(ETH, USDC, '1')
     expectTypeOf(read).returns.toEqualTypeOf<Sdk.QuotesResult>()
