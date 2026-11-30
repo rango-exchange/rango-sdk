@@ -161,9 +161,10 @@ export function chain(
 
 export type QuoteOverrides = Partial<
   Pick<
-    Sdk.Quote,
-    'requestId' | 'outputAmount' | 'swaps' | 'requestAmount' | 'to'
-  > & { routeId: string }
+    LegacySdk.MultiRouteSimulationResult,
+    'requestId' | 'outputAmount' | 'swaps'
+  > &
+    Pick<LegacySdk.MultiRouteResponse, 'requestAmount' | 'to' | 'routeId'>
 >
 
 // A `getAllRoutes` response holding one Quote.
@@ -194,12 +195,12 @@ export function quotesResponse(
   }
 }
 
-// Caches one Quote through `quotes()` and returns it; a `null` slippage requests it without one.
+// Caches one Quote through `quotes()` and returns its entry; a `null` slippage requests it without one.
 export async function cacheQuote(
   client: Sdk.RangoClient,
   overrides: QuoteOverrides = {},
   slippage: string | null = '1.5',
-): Promise<Sdk.Quote> {
+): Promise<Sdk.QuoteEntry> {
   httpClient.getAllRoutes.mockResolvedValueOnce(quotesResponse(overrides))
   const { data } = await client.quotes(
     ETH,
@@ -207,11 +208,11 @@ export async function cacheQuote(
     '1',
     slippage === null ? {} : { req: { slippage } },
   )
-  const cached = data.quotes[0]?.data
-  if (!cached) {
+  const [entry] = data
+  if (!entry) {
     throw new Error('quotes() returned no Quote')
   }
-  return cached
+  return entry
 }
 
 // The execution harness: an EVM chain, scripted transactions and status answers, a recording port and emitter.
@@ -859,12 +860,36 @@ export async function confirmQuote(
   requestId = 'request-1',
   swaps: Sdk.SwapResult[] = [swap()],
   options: Sdk.ConfirmOptions = {},
-): Promise<Sdk.ConfirmResult> {
+): Promise<Sdk.QuoteResult> {
   httpClient.confirmRoute.mockResolvedValueOnce(
     confirmResponse(requestId, swaps),
   )
   await cacheQuote(client, { requestId, swaps })
   return client.confirm(requestId, SELECTED_WALLETS, options)
+}
+
+// The Route confirmQuote keeps, and so the ExecutionRecord's data.
+export function buildExpectedRoute(
+  requestId = 'request-1',
+  swaps: Sdk.SwapResult[] = [swap()],
+  slippage = '1.5',
+): Sdk.Route {
+  return {
+    requestId,
+    requestAmount: '1',
+    from: ETH,
+    to: USDC,
+    result: {
+      outputAmount: '3000',
+      resultType: LegacySdk.RoutingResultType.OK,
+      swaps,
+    },
+    validationStatus,
+    missingBlockchains: [],
+    walletNotSupportingFromBlockchain: false,
+    selectedWallets: SELECTED_WALLETS,
+    slippage,
+  }
 }
 
 export type HyperliquidTx = Extract<

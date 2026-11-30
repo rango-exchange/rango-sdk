@@ -180,51 +180,73 @@ describe('quotes', () => {
     expect(sentBody()).toEqual({ ...request, affiliateRef: 'NEW' })
   })
 
-  test('returns data (the response without its error fields and results, with an entry per Quote) and _response as received', async () => {
+  test('returns data (an entry per Quote, in the server order) and metadata (the route ID and trace ID)', async () => {
     const { RangoClient } = await loadSdk()
     const client = new RangoClient({
       apiKey: 'test-key',
     })
-    const success = response({
-      diagnosisMessages: ['Some swappers are down'],
-      traceId: 12,
-    })
-    httpClient.getAllRoutes.mockResolvedValue(success)
+    httpClient.getAllRoutes.mockResolvedValue(
+      response({
+        diagnosisMessages: ['Some swappers are down'],
+        traceId: 12,
+        results: [result, { ...result, requestId: 'request-2', tags: [] }],
+      }),
+    )
 
     const quotes = await client.quotes(ETH, USDC, '1', { req })
 
-    expect(quotes).toEqual({
-      data: {
-        from: ETH,
-        to: USDC,
-        requestAmount: '1',
-        routeId: 'route-1',
-        quotes: [
-          {
-            data: { ...result, requestAmount: '1', to: USDC, slippage: '1.5' },
+    const quote: Sdk.Quote = {
+      requestAmount: '1',
+      resultType: LegacySdk.RoutingResultType.OK,
+      swaps: [swap()],
+    }
+    expect(quotes).toStrictEqual({
+      data: [
+        {
+          data: quote,
+          metadata: {
+            requestId: 'request-1',
             warnings: [],
+            scores: [{ preferenceType: 'FEE', score: 90 }],
+            tags: [{ label: 'Recommended', value: 'RECOMMENDED' }],
           },
-        ],
-        diagnosisMessages: ['Some swappers are down'],
-      },
-      _response: success,
+        },
+        {
+          data: quote,
+          metadata: {
+            requestId: 'request-2',
+            warnings: [],
+            scores: [{ preferenceType: 'FEE', score: 90 }],
+            tags: [],
+          },
+        },
+      ],
+      metadata: { traceId: 12, routeId: 'route-1' },
     })
-    expect(quotes._response).toBe(success)
-    expect(quotes.data).not.toHaveProperty('results')
-    expect(quotes.data).not.toHaveProperty('traceId')
-    expect(quotes).not.toHaveProperty('error')
-    expect(quotes.data.quotes[0]).not.toHaveProperty('error')
     expectTypeOf(quotes).toEqualTypeOf<Sdk.QuotesResult>()
-    expectTypeOf(quotes.data).toEqualTypeOf<Sdk.QuotesData>()
-    expectTypeOf(quotes.data.quotes).toEqualTypeOf<Sdk.QuoteEntry[]>()
+    expectTypeOf(quotes.data).toEqualTypeOf<Sdk.QuoteEntry[]>()
   })
 
-  test('types the result with no error field and the legacy response as _response', () => {
-    expectTypeOf<Sdk.QuotesResult>().not.toHaveProperty('error')
-    expectTypeOf<Sdk.QuotesResult>().not.toHaveProperty('warnings')
-    expectTypeOf<
-      Sdk.QuotesResult['_response']
-    >().toEqualTypeOf<LegacySdk.MultiRouteResponse>()
+  test('types the result as Results', () => {
+    expectTypeOf<Sdk.QuotesResult>().toEqualTypeOf<
+      Sdk.Result<Sdk.QuoteEntry[], { traceId: number | null; routeId: string }>
+    >()
+    expectTypeOf<Sdk.QuoteEntry>().toEqualTypeOf<
+      Sdk.Result<
+        Sdk.Quote,
+        {
+          requestId: string
+          warnings: Sdk.SdkWarning[]
+          error?: Sdk.AnySdkError
+          scores: LegacySdk.MultiRouteSimulationResult['scores']
+          tags: LegacySdk.MultiRouteSimulationResult['tags']
+        }
+      >
+    >()
+    expectTypeOf<Sdk.Quote>().toEqualTypeOf<
+      Pick<LegacySdk.BestRouteResponse, 'requestAmount'> &
+        Pick<LegacySdk.SimulationResult, 'resultType' | 'swaps'>
+    >()
   })
 
   test('fills nothing in from the request when the response leaves fields out', async () => {
@@ -242,14 +264,11 @@ describe('quotes', () => {
 
     const { data } = await client.quotes(ETH, USDC, '1', { req })
 
-    expect(data).not.toHaveProperty('from')
-    expect(data).not.toHaveProperty('to')
-    expect(data).not.toHaveProperty('requestAmount')
-    expect(data.quotes[0]?.data.to).toBeUndefined()
-    expect(data.quotes[0]?.data.requestAmount).toBeUndefined()
+    expect(data).toHaveLength(1)
+    expect(data[0]?.data.requestAmount).toBeUndefined()
   })
 
-  test("gives each Quote the response's requestAmount and to, and the request's slippage", async () => {
+  test("gives each Quote the response's requestAmount, and the warnings for the request's slippage", async () => {
     const { RangoClient } = await loadSdk()
     const client = new RangoClient({
       apiKey: 'test-key',
@@ -265,37 +284,31 @@ describe('quotes', () => {
     )
 
     const { data } = await client.quotes(ETH, USDC, '1', {
-      req: { ...req, slippage: '3' },
+      req: { ...req, slippage: '6' },
     })
 
-    expect(data.requestAmount).toBe('2')
-    expect(data.to).toEqual(USDC)
-    for (const entry of data.quotes) {
-      expect(entry.data).toMatchObject({
-        requestAmount: '2',
-        to: USDC,
-        slippage: '3',
+    expect(data).toHaveLength(2)
+    for (const entry of data) {
+      expect(entry.data.requestAmount).toBe('2')
+      expect(entry.metadata.warnings).toContainEqual({
+        type: 'HIGH_SLIPPAGE',
+        message: 'The slippage is above the high-slippage threshold.',
+        metadata: { slippage: '6' },
       })
     }
   })
 
-  test('gives a Quote no slippage key when the request had no slippage', async () => {
-    const { RangoClient } = await loadSdk()
-    const client = new RangoClient({
-      apiKey: 'test-key',
-    })
-    const { slippage: _, ...withoutSlippage } = req
-
-    const quotes = (
-      await client.quotes(ETH, USDC, '1', { req: withoutSlippage })
-    ).data.quotes
-
-    expect(quotes[0]?.data).not.toHaveProperty('slippage')
-  })
-
-  test('a Quote has no error or warnings', () => {
+  test('a Quote has no error, warnings, request ID, output amount, scores, tags or wallet fields', () => {
     expectTypeOf<Sdk.Quote>().not.toHaveProperty('error')
     expectTypeOf<Sdk.Quote>().not.toHaveProperty('warnings')
+    expectTypeOf<Sdk.Quote>().not.toHaveProperty('requestId')
+    expectTypeOf<Sdk.Quote>().not.toHaveProperty('outputAmount')
+    expectTypeOf<Sdk.Quote>().not.toHaveProperty('scores')
+    expectTypeOf<Sdk.Quote>().not.toHaveProperty('tags')
+    expectTypeOf<Sdk.Quote>().not.toHaveProperty('missingBlockchains')
+    expectTypeOf<Sdk.Quote>().not.toHaveProperty(
+      'walletNotSupportingFromBlockchain',
+    )
   })
 
   test('attaches the first SdkError to each unusable entry, in the server order, and still returns the others', async () => {
@@ -340,36 +353,38 @@ describe('quotes', () => {
       }),
     )
 
-    const quotes = (await client.quotes(ETH, USDC, '1', { req })).data.quotes
+    const quotes = (await client.quotes(ETH, USDC, '1', { req })).data
 
-    expect(quotes.map((entry) => entry.data.requestId)).toEqual([
+    expect(quotes.map((entry) => entry.metadata.requestId)).toEqual([
       'ok',
       'amount',
       'slippage',
       'both',
     ])
-    expect(quotes[0]).not.toHaveProperty('error')
-    expect(quotes.find((entry) => !entry.error)?.data.requestId).toBe('ok')
-    expect(quotes[1]?.error).toBeInstanceOf(SdkError)
-    expect(quotes[1]?.error).toMatchObject({
+    expect(quotes[0]?.metadata).not.toHaveProperty('error')
+    expect(
+      quotes.find((entry) => !entry.metadata.error)?.metadata.requestId,
+    ).toBe('ok')
+    expect(quotes[1]?.metadata.error).toBeInstanceOf(SdkError)
+    expect(quotes[1]?.metadata.error).toMatchObject({
       type: 'BRIDGE_LIMIT',
       metadata: { swap: tooSmall, limit: 'MIN' },
     })
-    expect(quotes[1]?.error).toHaveProperty('metadata', {
+    expect(quotes[1]?.metadata.error).toHaveProperty('metadata', {
       swap: tooSmall,
       limit: 'MIN',
       limitValue: '2',
       exclusive: false,
     })
-    expect(quotes[2]?.error).toBeInstanceOf(SdkError)
-    expect(quotes[2]?.error).toMatchObject({
+    expect(quotes[2]?.metadata.error).toBeInstanceOf(SdkError)
+    expect(quotes[2]?.metadata.error).toMatchObject({
       type: 'UNKNOWN_SLIPPAGE',
     })
-    expect(quotes[2]?.error).toHaveProperty('metadata', {
+    expect(quotes[2]?.metadata.error).toHaveProperty('metadata', {
       swapIndex: 0,
     })
     // The flagged entry keeps its warnings next to the error.
-    expect(quotes[2]?.warnings).toEqual([
+    expect(quotes[2]?.metadata.warnings).toEqual([
       {
         type: 'INSUFFICIENT_SLIPPAGE',
         message: 'The slippage is below the minimum the route requires.',
@@ -380,12 +395,12 @@ describe('quotes', () => {
       },
     ])
     // Failing both checks, the entry carries only the first error.
-    const both = quotes.find((entry) => entry.data.requestId === 'both')
-    expect(both?.error).toMatchObject({
+    const both = quotes.find((entry) => entry.metadata.requestId === 'both')
+    expect(both?.metadata.error).toMatchObject({
       type: 'BRIDGE_LIMIT',
       metadata: { swap: flaggedTooSmall, limit: 'MIN' },
     })
-    expect(both?.warnings).toHaveLength(1)
+    expect(both?.metadata.warnings).toHaveLength(1)
   })
 
   test('gives each Quote its own balance-independent warnings', async () => {
@@ -417,10 +432,10 @@ describe('quotes', () => {
       }),
     )
 
-    const quotes = (await client.quotes(ETH, USDC, '1', { req })).data.quotes
+    const quotes = (await client.quotes(ETH, USDC, '1', { req })).data
 
     expect(
-      quotes.map(({ data, warnings }) => [data.requestId, warnings]),
+      quotes.map(({ metadata }) => [metadata.requestId, metadata.warnings]),
     ).toEqual([
       ['clean', []],
       [
@@ -462,7 +477,9 @@ describe('quotes', () => {
         ],
       ],
     ])
-    expectTypeOf<Sdk.QuoteEntry['warnings']>().toEqualTypeOf<Sdk.SdkWarning[]>()
+    expectTypeOf<Sdk.QuoteEntry['metadata']['warnings']>().toEqualTypeOf<
+      Sdk.SdkWarning[]
+    >()
   })
 
   test("prices each Quote's output from its last swap's toAmount, not outputAmount", async () => {
@@ -482,9 +499,9 @@ describe('quotes', () => {
       }),
     )
 
-    const quotes = (await client.quotes(ETH, USDC, '1', { req })).data.quotes
+    const quotes = (await client.quotes(ETH, USDC, '1', { req })).data
 
-    expect(quotes[0]?.warnings).toEqual([
+    expect(quotes[0]?.metadata.warnings).toEqual([
       {
         type: 'HIGH_VALUE_LOSS',
         message: "The route loses a large share of the input's USD value.",
@@ -512,8 +529,8 @@ describe('quotes', () => {
       req: { ...req, slippage: '6' },
     })
 
-    expect(atThreshold.data.quotes[0]?.warnings).toEqual([])
-    expect(above.data.quotes[0]?.warnings).toEqual([
+    expect(atThreshold.data[0]?.metadata.warnings).toEqual([])
+    expect(above.data[0]?.metadata.warnings).toEqual([
       {
         type: 'HIGH_SLIPPAGE',
         message: 'The slippage is above the high-slippage threshold.',
@@ -528,14 +545,15 @@ describe('quotes', () => {
       apiKey: 'test-key',
     })
 
-    expectTypeOf(client.quotes).parameters.toEqualTypeOf<
-      [
-        Sdk.Asset,
-        Sdk.Asset,
-        string,
-        ({ req?: Sdk.QuotesReq; signal?: AbortSignal } | undefined)?,
-      ]
-    >()
+    expectTypeOf(client.quotes).toBeCallableWith(ETH, USDC, '1', {
+      req,
+      signal: new AbortController().signal,
+    })
+    expectTypeOf(client.quotes).toBeCallableWith(ETH, USDC, '1')
+    expectTypeOf<Sdk.QuotesOptions>().toEqualTypeOf<{
+      req?: Sdk.QuotesReq
+      signal?: AbortSignal
+    }>()
   })
 
   test('raises HIGH_FEE and LONG_DURATION at the default thresholds', async () => {
@@ -565,9 +583,9 @@ describe('quotes', () => {
       }),
     )
 
-    const quotes = (await client.quotes(ETH, USDC, '1', { req })).data.quotes
+    const quotes = (await client.quotes(ETH, USDC, '1', { req })).data
 
-    expect(quotes[0]?.warnings).toEqual([
+    expect(quotes[0]?.metadata.warnings).toEqual([
       {
         type: 'HIGH_FEE',
         message: "The route's total fee is at or above the high-fee threshold.",
@@ -603,9 +621,25 @@ describe('quotes', () => {
 
     const quotes = (
       await client.quotes(ETH, USDC, '1', { req: withoutSlippage })
-    ).data.quotes
+    ).data
 
-    expect(quotes[0]?.warnings).toEqual([])
+    expect(quotes).toStrictEqual([
+      {
+        data: {
+          requestAmount: '1',
+          resultType: LegacySdk.RoutingResultType.OK,
+          swaps: [
+            swap({ recommendedSlippage: { error: false, slippage: '2' } }),
+          ],
+        },
+        metadata: {
+          requestId: 'request-1',
+          warnings: [],
+          scores: [{ preferenceType: 'FEE', score: 90 }],
+          tags: [{ label: 'Recommended', value: 'RECOMMENDED' }],
+        },
+      },
+    ])
   })
 
   test('attaches NO_RESULT without a diagnosis message to a Quote with no swaps', async () => {
@@ -623,23 +657,28 @@ describe('quotes', () => {
       }),
     )
 
-    const quotes = (await client.quotes(ETH, USDC, '1', { req })).data.quotes
+    const quotes = (await client.quotes(ETH, USDC, '1', { req })).data
 
-    expect(quotes.map((entry) => entry.data.requestId)).toEqual(['empty', 'ok'])
-    expect(quotes[0]?.error).toBeInstanceOf(SdkError)
-    expect(quotes[0]?.error).toMatchObject({
+    expect(quotes.map((entry) => entry.metadata.requestId)).toEqual([
+      'empty',
+      'ok',
+    ])
+    expect(quotes[0]?.metadata.error).toBeInstanceOf(SdkError)
+    expect(quotes[0]?.metadata.error).toMatchObject({
       type: 'NO_RESULT',
       metadata: {},
     })
-    expect(quotes[0]?.error?.metadata).not.toHaveProperty('diagnosisMessage')
+    expect(quotes[0]?.metadata.error?.metadata).not.toHaveProperty(
+      'diagnosisMessage',
+    )
     // With no swaps there is no USD price, and the warnings are still computed.
-    expect(quotes[0]?.warnings).toEqual([
+    expect(quotes[0]?.metadata.warnings).toEqual([
       {
         type: 'UNKNOWN_PRICE',
         message: 'The USD value of the input or the output is unknown.',
       },
     ])
-    expect(quotes[1]).not.toHaveProperty('error')
+    expect(quotes[1]?.metadata).not.toHaveProperty('error')
   })
 
   test('throws REQUEST_FAILED with the original as cause for a TypeError from checking a Quote', async () => {
@@ -1063,102 +1102,170 @@ describe('quotes', () => {
   })
 
   test("types an entry's error as an optional AnySdkError", () => {
-    expectTypeOf<Sdk.QuoteEntry['error']>().toEqualTypeOf<
+    expectTypeOf<Sdk.QuoteEntry['metadata']['error']>().toEqualTypeOf<
       Sdk.AnySdkError | undefined
     >()
     // Checking `type` narrows `metadata`, with no `instanceof`.
     expectTypeOf((entry: Sdk.QuoteEntry) => {
-      const { error } = entry
+      const { error } = entry.metadata
       return error?.type === 'UNKNOWN_SLIPPAGE' ? error.metadata : null
     }).returns.toEqualTypeOf<Sdk.UnknownSlippageMetadata | null>()
     expectTypeOf<{
       data: Sdk.Quote
-      warnings: Sdk.SdkWarning[]
+      metadata: {
+        requestId: string
+        warnings: Sdk.SdkWarning[]
+        scores: []
+        tags: []
+      }
     }>().toExtend<Sdk.QuoteEntry>()
   })
 })
 
-describe('quotes cache', () => {
+describe('quotes(routeId)', () => {
+  const KEPT_ROUTES = 10
+  const KEPT_QUOTES = 100
+
   beforeEach(() => {
     vi.resetModules()
-    httpClient.getAllRoutes.mockReset()
+    resetHttpClient()
   })
 
-  test('has no quotes map before the first successful call', async () => {
-    const { RangoClient } = await loadSdk()
-    const client = new RangoClient({
-      apiKey: 'test-key',
-    })
-
-    expect(client.cache.get('quotes')).toBeUndefined()
-  })
-
-  test("caches every Quote under the response's route ID, then its request ID, including one whose entry has an error, without its warnings or error", async () => {
-    const { RangoClient } = await loadSdk()
-    const client = new RangoClient({
-      apiKey: 'test-key',
-    })
-    httpClient.getAllRoutes.mockResolvedValue(
+  function answerWith(routeId: string, requestIds: string[]) {
+    httpClient.getAllRoutes.mockResolvedValueOnce(
       response({
-        routeId: 'route-a',
+        routeId,
+        results: requestIds.map((requestId) => ({ ...result, requestId })),
+      }),
+    )
+  }
+
+  function requestIdsOf(quotes: Sdk.QuotesResult): string[] {
+    return quotes.data.map((entry) => entry.metadata.requestId)
+  }
+
+  async function expectRouteNotFound(read: () => unknown) {
+    const { SdkError } = await loadSdk()
+    expect(read).toThrow(SdkError)
+    expect(read).toThrow(
+      expect.objectContaining({
+        type: 'INVALID_INPUT',
+        metadata: { field: 'routeId', reason: 'NOT_FOUND' },
+      }),
+    )
+  }
+
+  test("returns the fresh call's entries synchronously, in the server order, with the same warnings and errors, and makes no request", async () => {
+    const { RangoClient, SdkError } = await loadSdk()
+    const client = new RangoClient({ apiKey: 'test-key' })
+    httpClient.getAllRoutes.mockResolvedValueOnce(
+      response({
+        traceId: 7,
         results: [
-          { ...result, requestId: 'ok' },
+          {
+            ...result,
+            requestId: 'second-best',
+            swaps: [swap({ toAmount: '2400' })],
+          },
           {
             ...result,
             requestId: 'too-small',
             swaps: [swap({ fromAmountMinValue: '2' })],
           },
+          { ...result, requestId: 'best' },
         ],
       }),
     )
+    const fresh = await client.quotes(ETH, USDC, '1', { req })
+    httpClient.getAllRoutes.mockClear()
 
-    const { data } = await client.quotes(ETH, USDC, '1', { req })
+    const cached = client.quotes('route-1')
 
-    expect(data.quotes[1]?.error).toBeDefined()
-    const routes = client.cache.get('quotes')
-    expect([...(routes?.keys() ?? [])]).toEqual([data.routeId])
-    const quotes = routes?.get('route-a')
-    expect([...(quotes?.keys() ?? [])]).toEqual(['ok', 'too-small'])
-    for (const entry of data.quotes) {
-      const cached = quotes?.get(entry.data.requestId)
-      expect(cached).toEqual(entry.data)
-      expect(cached).not.toBe(entry.data)
-      expect(cached).not.toHaveProperty('warnings')
-      expect(cached).not.toHaveProperty('error')
-    }
+    expect(cached).not.toBeInstanceOf(Promise)
+    expect(cached).toStrictEqual(fresh)
+    expect(requestIdsOf(cached)).toEqual(['second-best', 'too-small', 'best'])
+    expect(cached.metadata).toEqual({ traceId: 7, routeId: 'route-1' })
+    expect(cached.data[0]?.metadata.warnings).toHaveLength(1)
+    expect(cached.data[1]?.metadata.error).toBeInstanceOf(SdkError)
+    expect(cached.data[1]?.metadata.error).toMatchObject({
+      type: 'BRIDGE_LIMIT',
+    })
+    expect(httpClient.getAllRoutes).not.toHaveBeenCalled()
+    // Never called: only the return types are checked.
+    const read = () => client.quotes('route-1')
+    const fetch = async () => client.quotes(ETH, USDC, '1')
+    expectTypeOf(read).returns.toEqualTypeOf<Sdk.QuotesResult>()
+    expectTypeOf(fetch).returns.toEqualTypeOf<Promise<Sdk.QuotesResult>>()
   })
 
-  test('keeps the cached Quote unchanged when the app mutates the Quote quotes() returned, nested values included', async () => {
+  test('throws INVALID_INPUT NOT_FOUND synchronously for an unknown route ID', async () => {
     const { RangoClient } = await loadSdk()
-    const client = new RangoClient({
-      apiKey: 'test-key',
-    })
-    // Objects of its own, since the returned Quote shares them with the response.
-    httpClient.getAllRoutes.mockResolvedValue(
-      response({
-        to: { ...USDC },
-        results: [{ ...result, swaps: [swap()], scores: [...result.scores] }],
-      }),
+    const client = new RangoClient({ apiKey: 'test-key' })
+
+    await expectRouteNotFound(() => client.quotes('route-1'))
+    answerWith('route-1', ['request-1'])
+    await client.quotes(ETH, USDC, '1', { req })
+    await expectRouteNotFound(() => client.quotes('route-2'))
+  })
+
+  test('keeps the last 10 route IDs: the 11th call makes the first unreadable', async () => {
+    const { RangoClient } = await loadSdk()
+    const client = new RangoClient({ apiKey: 'test-key' })
+    for (let index = 0; index <= KEPT_ROUTES; index++) {
+      answerWith(`route-${index}`, [`request-${index}`])
+      await client.quotes(ETH, USDC, '1', { req })
+    }
+
+    await expectRouteNotFound(() => client.quotes('route-0'))
+    expect(requestIdsOf(client.quotes('route-1'))).toEqual(['request-1'])
+    expect(requestIdsOf(client.quotes('route-10'))).toEqual(['request-10'])
+  })
+
+  test('counts a repeated route ID as the newest, with its latest entries', async () => {
+    const { RangoClient } = await loadSdk()
+    const client = new RangoClient({ apiKey: 'test-key' })
+    answerWith('route-a', ['old'])
+    await client.quotes(ETH, USDC, '1', { req })
+    for (let index = 0; index < KEPT_ROUTES - 1; index++) {
+      answerWith(`route-${index}`, [`request-${index}`])
+      await client.quotes(ETH, USDC, '1', { req })
+    }
+    answerWith('route-a', ['new'])
+    await client.quotes(ETH, USDC, '1', { req })
+    answerWith('route-last', ['last'])
+    await client.quotes(ETH, USDC, '1', { req })
+
+    expect(requestIdsOf(client.quotes('route-a'))).toEqual(['new'])
+    await expectRouteNotFound(() => client.quotes('route-0'))
+  })
+
+  test('skips the Quotes evicted past the last 100, and shows the rest', async () => {
+    const { RangoClient } = await loadSdk()
+    const client = new RangoClient({ apiKey: 'test-key' })
+    answerWith('route-old', ['old-1', 'old-2', 'old-3'])
+    await client.quotes(ETH, USDC, '1', { req })
+    answerWith(
+      'route-new',
+      Array.from({ length: KEPT_QUOTES - 2 }, (_, index) => `new-${index}`),
     )
-    const { data } = await client.quotes(ETH, USDC, '1', { req })
-    const returned = data.quotes[0]?.data
-    if (!returned) {
-      throw new Error('quotes() returned no Quote')
-    }
-    const before = structuredClone(returned)
+    await client.quotes(ETH, USDC, '1', { req })
 
-    returned.requestId = 'mutated'
-    returned.slippage = '99'
-    returned.to.blockchain = 'X'
-    const [firstSwap] = returned.swaps
-    if (firstSwap) {
-      firstSwap.toAmount = '0'
-    }
-    returned.scores.length = 0
+    expect(requestIdsOf(client.quotes('route-old'))).toEqual(['old-2', 'old-3'])
+    expect(client.quotes('route-new').data).toHaveLength(KEPT_QUOTES - 2)
+  })
 
-    expect(
-      client.cache.get('quotes')?.get('route-1')?.get('request-1'),
-    ).toEqual(before)
+  test('throws INVALID_INPUT NOT_FOUND synchronously once every Quote of the route is evicted', async () => {
+    const { RangoClient } = await loadSdk()
+    const client = new RangoClient({ apiKey: 'test-key' })
+    answerWith('route-old', ['old-1', 'old-2'])
+    await client.quotes(ETH, USDC, '1', { req })
+    answerWith(
+      'route-new',
+      Array.from({ length: KEPT_QUOTES }, (_, index) => `new-${index}`),
+    )
+    await client.quotes(ETH, USDC, '1', { req })
+
+    await expectRouteNotFound(() => client.quotes('route-old'))
   })
 
   test.each([
@@ -1166,7 +1273,7 @@ describe('quotes cache', () => {
     [
       'NO_RESULT',
       () =>
-        httpClient.getAllRoutes.mockResolvedValue(
+        httpClient.getAllRoutes.mockResolvedValueOnce(
           response({ routeId: 'route-thrown', results: [] }),
         ),
       '1',
@@ -1174,30 +1281,18 @@ describe('quotes cache', () => {
     [
       'REQUEST_FAILED',
       () =>
-        httpClient.getAllRoutes.mockRejectedValue(new Error('Network Error')),
+        httpClient.getAllRoutes.mockRejectedValueOnce(
+          new Error('Network Error'),
+        ),
       '1',
     ],
   ])(
-    'leaves the quotes map as it was after a call that throws %s',
+    'caches nothing from a call that throws %s',
     async (type, arrange, amount) => {
       const { RangoClient } = await loadSdk()
-      const client = new RangoClient({
-        apiKey: 'test-key',
-      })
-      httpClient.getAllRoutes.mockResolvedValue(
-        response({
-          routeId: 'route-kept',
-          results: [{ ...result, requestId: 'kept' }],
-        }),
-      )
-      const { data } = await client.quotes(ETH, USDC, '1', { req })
-      const before = client.cache.get('quotes')
-      httpClient.getAllRoutes.mockResolvedValue(
-        response({
-          routeId: 'route-thrown',
-          results: [{ ...result, requestId: 'thrown' }],
-        }),
-      )
+      const client = new RangoClient({ apiKey: 'test-key' })
+      answerWith('route-kept', ['kept'])
+      const kept = await client.quotes(ETH, USDC, '1', { req })
       arrange()
 
       const error = await client
@@ -1205,216 +1300,90 @@ describe('quotes cache', () => {
         .catch((e: unknown) => e)
 
       expect(error).toMatchObject({ type })
-      const routes = client.cache.get('quotes')
-      expect(routes).toBe(before)
-      expect([...(routes?.keys() ?? [])]).toEqual(['route-kept'])
-      expect(routes?.get('route-kept')?.get('kept')).toEqual(
-        data.quotes[0]?.data,
-      )
+      await expectRouteNotFound(() => client.quotes('route-thrown'))
+      expect(client.quotes('route-kept')).toStrictEqual(kept)
     },
   )
 
-  test("a later successful call adds its route ID as the newest, keeping the earlier call's Quotes", async () => {
+  test('never lets a mutated result change a later read, and never returns the same objects twice', async () => {
     const { RangoClient } = await loadSdk()
-    const client = new RangoClient({
-      apiKey: 'test-key',
-    })
+    const client = new RangoClient({ apiKey: 'test-key' })
     httpClient.getAllRoutes.mockResolvedValueOnce(
       response({
-        routeId: 'route-a',
-        results: [{ ...result, requestId: 'first' }],
+        results: [
+          {
+            ...result,
+            swaps: [swap()],
+            scores: [...result.scores],
+            tags: [...result.tags],
+          },
+        ],
       }),
     )
-    httpClient.getAllRoutes.mockResolvedValueOnce(
-      response({
-        routeId: 'route-b',
-        results: [{ ...result, requestId: 'second' }],
-      }),
-    )
+    const fresh = await client.quotes(ETH, USDC, '1', { req })
+    const before = structuredClone(fresh)
 
-    const first = await client.quotes(ETH, USDC, '1', { req })
-    const second = await client.quotes(ETH, USDC, '1', { req })
-
-    const routes = client.cache.get('quotes')
-    expect([...(routes?.keys() ?? [])]).toEqual(['route-a', 'route-b'])
-    expect(routes?.get('route-a')?.get('first')).toEqual(
-      first.data.quotes[0]?.data,
-    )
-    expect(routes?.get('route-b')?.get('second')).toEqual(
-      second.data.quotes[0]?.data,
-    )
-  })
-
-  test('keeps the last 10 route IDs, dropping the oldest on the 11th', async () => {
-    const { RangoClient } = await loadSdk()
-    const client = new RangoClient({
-      apiKey: 'test-key',
-    })
-    const routeIds = Array.from({ length: 11 }, (_, index) => `route-${index}`)
-    for (const routeId of routeIds) {
-      httpClient.getAllRoutes.mockResolvedValueOnce(
-        response({ routeId, results: [{ ...result, requestId: routeId }] }),
-      )
-      await client.quotes(ETH, USDC, '1', { req })
+    function mutate(quotes: Sdk.QuotesResult) {
+      const [entry] = quotes.data
+      if (!entry) {
+        throw new Error('quotes() returned no entry')
+      }
+      entry.data.requestAmount = '99'
+      const [firstSwap] = entry.data.swaps
+      if (firstSwap) {
+        firstSwap.toAmount = '0'
+      }
+      entry.metadata.requestId = 'mutated'
+      entry.metadata.scores.length = 0
+      entry.metadata.tags.length = 0
+      entry.metadata.warnings.push({
+        type: 'UNKNOWN_PRICE',
+        message: 'mutated',
+      })
+      quotes.metadata.traceId = 99
+      quotes.data.length = 0
     }
+    mutate(fresh)
+    const first = client.quotes('route-1')
+    expect(first).toStrictEqual(before)
+    mutate(first)
+    const second = client.quotes('route-1')
+    const third = client.quotes('route-1')
 
-    const routes = client.cache.get('quotes')
-    expect([...(routes?.keys() ?? [])]).toEqual(routeIds.slice(1))
-    expect(routes?.get('route-0')).toBeUndefined()
-  })
-
-  test('replaces a route ID that is already cached and moves it to the newest place', async () => {
-    const { RangoClient } = await loadSdk()
-    const client = new RangoClient({
-      apiKey: 'test-key',
-    })
-    httpClient.getAllRoutes.mockResolvedValueOnce(
-      response({
-        routeId: 'route-a',
-        results: [{ ...result, requestId: 'old' }],
-      }),
-    )
-    httpClient.getAllRoutes.mockResolvedValueOnce(
-      response({ routeId: 'route-b', results: [result] }),
-    )
-    httpClient.getAllRoutes.mockResolvedValueOnce(
-      response({
-        routeId: 'route-a',
-        results: [{ ...result, requestId: 'new' }],
-      }),
-    )
-
-    await client.quotes(ETH, USDC, '1', { req })
-    await client.quotes(ETH, USDC, '1', { req })
-    const repeated = await client.quotes(ETH, USDC, '1', { req })
-
-    const routes = client.cache.get('quotes')
-    expect([...(routes?.keys() ?? [])]).toEqual(['route-b', 'route-a'])
-    expect([...(routes?.get('route-a')?.keys() ?? [])]).toEqual(['new'])
-    expect(routes?.get('route-a')?.get('new')).toEqual(
-      repeated.data.quotes[0]?.data,
+    expect(second).toStrictEqual(before)
+    expect(third).not.toBe(second)
+    expect(third.data[0]).not.toBe(second.data[0])
+    expect(third.data[0]?.data.swaps).not.toBe(second.data[0]?.data.swaps)
+    expect(third.data[0]?.metadata.scores).not.toBe(
+      second.data[0]?.metadata.scores,
     )
   })
 
-  test('stores a new outer map on each successful call, leaving the one it read and each inner map unchanged', async () => {
+  test("doesn't find another client's route ID", async () => {
     const { RangoClient } = await loadSdk()
-    const client = new RangoClient({
-      apiKey: 'test-key',
-    })
-    httpClient.getAllRoutes.mockResolvedValueOnce(
-      response({
-        routeId: 'route-a',
-        results: [{ ...result, requestId: 'first' }],
-      }),
-    )
-    httpClient.getAllRoutes.mockResolvedValueOnce(
-      response({
-        routeId: 'route-b',
-        results: [{ ...result, requestId: 'second' }],
-      }),
-    )
-
-    await client.quotes(ETH, USDC, '1', { req })
-    const held = client.cache.get('quotes')
-    const heldInner = held?.get('route-a')
-    expect(client.cache.get('quotes')).toBe(held)
-
-    await client.quotes(ETH, USDC, '1', { req })
-
-    const routes = client.cache.get('quotes')
-    expect(routes).not.toBe(held)
-    expect([...(held?.keys() ?? [])]).toEqual(['route-a'])
-    expect(routes?.get('route-a')).toBe(heldInner)
-    expect([...(heldInner?.keys() ?? [])]).toEqual(['first'])
-  })
-
-  test('adds overlapping calls in the order they resolve', async () => {
-    const { RangoClient } = await loadSdk()
-    const client = new RangoClient({
-      apiKey: 'test-key',
-    })
-    const slowResponse = Promise.withResolvers<LegacySdk.MultiRouteResponse>()
-    httpClient.getAllRoutes.mockReturnValueOnce(slowResponse.promise)
-    httpClient.getAllRoutes.mockResolvedValueOnce(
-      response({
-        routeId: 'route-fast',
-        results: [{ ...result, requestId: 'fast' }],
-      }),
-    )
-
-    const slow = client.quotes(ETH, USDC, '1', { req })
-    await client.quotes(ETH, USDC, '1', { req })
-    slowResponse.resolve(
-      response({
-        routeId: 'route-slow',
-        results: [{ ...result, requestId: 'slow' }],
-      }),
-    )
-    await slow
-
-    expect([...(client.cache.get('quotes')?.keys() ?? [])]).toEqual([
-      'route-fast',
-      'route-slow',
-    ])
-  })
-
-  test("two clients don't share cached Quotes", async () => {
-    const { RangoClient } = await loadSdk()
-    const first = new RangoClient({
-      apiKey: 'test-key',
-    })
-    const second = new RangoClient({
-      apiKey: 'test-key',
-    })
-    httpClient.getAllRoutes.mockResolvedValue(response())
+    const first = new RangoClient({ apiKey: 'test-key' })
+    const second = new RangoClient({ apiKey: 'test-key' })
+    answerWith('route-1', ['request-1'])
 
     await first.quotes(ETH, USDC, '1', { req })
 
-    expect(
-      first.cache.get('quotes')?.get('route-1')?.get('request-1'),
-    ).toBeDefined()
-    expect(second.cache.get('quotes')).toBeUndefined()
+    expect(requestIdsOf(first.quotes('route-1'))).toEqual(['request-1'])
+    await expectRouteNotFound(() => second.quotes('route-1'))
   })
+})
 
-  test('types the quotes slot as read-only maps and exposes no set', async () => {
+describe('quotes exports', () => {
+  test('keeps the cache private, and exports no Cache class, cache types or cache keys', async () => {
     const sdk = await loadSdk()
-    const client = new sdk.RangoClient({
-      apiKey: 'test-key',
-    })
+    const client = new sdk.RangoClient({ apiKey: 'test-key' })
 
-    expectTypeOf(client.cache.get('quotes')).toEqualTypeOf<
-      ReadonlyMap<string, ReadonlyMap<string, Sdk.Quote>> | undefined
-    >()
-    expectTypeOf(client.cache).toEqualTypeOf<Sdk.ReadonlyCache>()
-    // @ts-expect-error a request ID is not a cache slot
-    void client.cache.get('request-1')
-    // @ts-expect-error the app can't write to the cache
-    void client.cache.set
-    expect('set' in client.cache).toBe(false)
-    const routes = client.cache.get('quotes')
-    // @ts-expect-error the quotes map is read-only
-    void routes?.set
-    // @ts-expect-error the quotes map is read-only
-    void routes?.delete
-    // @ts-expect-error the quotes map is read-only
-    void routes?.clear
-    const quotes = routes?.get('route-1')
-    // @ts-expect-error a route's map is read-only
-    void quotes?.set
-    // @ts-expect-error a route's map is read-only
-    void quotes?.delete
-    // @ts-expect-error a route's map is read-only
-    void quotes?.clear
-  })
-
-  test('exports the read-only cache type, and keeps the Cache class internal with no key constant', async () => {
-    const sdk = await loadSdk()
-
+    expect('cache' in client).toBe(false)
     expect('Cache' in sdk).toBe(false)
     expect(Object.keys(sdk).filter((name) => /KEY/i.test(name))).toEqual([])
     // @ts-expect-error Cache is not exported.
     void sdk.Cache
-    expectTypeOf<Sdk.ReadonlyCache>().toHaveProperty('get')
+    // @ts-expect-error CacheSchema is internal.
+    expectTypeOf<Sdk.CacheSchema>().not.toBeNever()
     // @ts-expect-error QuotesRequest is replaced by QuotesReq.
     expectTypeOf<Sdk.QuotesRequest>().not.toBeNever()
   })

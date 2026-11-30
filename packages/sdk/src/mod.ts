@@ -4,7 +4,6 @@ export type {
   BlockReason,
   ConfirmOptions,
   ConfirmReq,
-  ConfirmResult,
   Emitter,
   EvmChainDescription,
   EvmWallet,
@@ -20,9 +19,7 @@ export type {
   Namespace,
   Quote,
   QuoteEntry,
-  QuoteRequest,
   QuoteResult,
-  QuotesData,
   QuotesOptions,
   QuotesReq,
   QuotesResult,
@@ -56,7 +53,7 @@ export type {
   SdkErrorType,
   UnknownSlippageMetadata,
 } from './errors/mod.js'
-export type { CacheSchema, ReadonlyCache, RequestOptions } from './types.js'
+export type { Result } from './types.js'
 export type {
   ExcessiveOutputAmountChangeWarningMetadata,
   HighFeeWarningMetadata,
@@ -67,6 +64,7 @@ export type {
   InsufficientBalanceWarningMetadata,
   InsufficientSlippageWarningMetadata,
   LongDurationWarningMetadata,
+  QuoteConfirmedWarningMetadata,
   RecommendedSlippage,
   SdkWarning,
   SdkWarningMetadata,

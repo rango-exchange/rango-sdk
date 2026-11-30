@@ -189,19 +189,16 @@ describe('the execution keys', () => {
     expect('indexedDB' in globalThis).toBe(false)
     const client = await createClient()
 
-    const { requestId } = await cacheQuote(client)
+    const {
+      metadata: { requestId },
+    } = await cacheQuote(client)
     const confirmed = await client.confirm(requestId, SELECTED_WALLETS, {
       req: { destination: DESTINATION },
     })
-    const quoted = await client.quote({
-      from: ETH,
-      to: USDC,
-      amount: '1',
-      selectedWallets: SELECTED_WALLETS,
-    })
+    const quoted = await client.quote(ETH, USDC, '1')
 
-    expect(confirmed.data.requestId).toBe('request-1')
-    expect(quoted.data.requestId).toBe('request-1')
+    expect(confirmed.metadata.requestId).toBe('request-1')
+    expect(quoted.metadata.requestId).toBe('request-1')
   })
 
   test('without IndexedDB, execute() throws REQUEST_FAILED with the core error as cause, and quoting still works', async () => {
@@ -225,16 +222,13 @@ describe('the execution keys', () => {
     expect(httpClient.createTransaction).not.toHaveBeenCalled()
     expect(requests).toEqual([])
 
-    const { requestId } = await cacheQuote(client)
+    const {
+      metadata: { requestId },
+    } = await cacheQuote(client)
     const confirmed = await client.confirm(requestId, SELECTED_WALLETS)
-    const quoted = await client.quote({
-      from: ETH,
-      to: USDC,
-      amount: '1',
-      selectedWallets: SELECTED_WALLETS,
-    })
-    expect(confirmed.data.requestId).toBe('request-1')
-    expect(quoted.data.requestId).toBe('request-1')
+    const quoted = await client.quote(ETH, USDC, '1')
+    expect(confirmed.metadata.requestId).toBe('request-1')
+    expect(quoted.metadata.requestId).toBe('request-1')
     log.mockRestore()
   })
 
@@ -274,17 +268,14 @@ describe('the execution keys', () => {
       },
     )
 
-    const { requestId } = await cacheQuote(client)
+    const {
+      metadata: { requestId },
+    } = await cacheQuote(client)
     const confirmed = await client.confirm(requestId, SELECTED_WALLETS)
-    const quoted = await client.quote({
-      from: ETH,
-      to: USDC,
-      amount: '1',
-      selectedWallets: SELECTED_WALLETS,
-    })
+    const quoted = await client.quote(ETH, USDC, '1')
 
-    expect(confirmed.data.requestId).toBe('request-1')
-    expect(quoted.data.requestId).toBe('request-1')
+    expect(confirmed.metadata.requestId).toBe('request-1')
+    expect(quoted.metadata.requestId).toBe('request-1')
     expect(wallet.signAndSend).not.toHaveBeenCalled()
     expect(wallet.getAccount).not.toHaveBeenCalled()
     expect(wallet.getChainId).not.toHaveBeenCalled()

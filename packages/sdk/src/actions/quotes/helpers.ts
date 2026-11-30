@@ -1,12 +1,14 @@
 import type {
   CheckedRouteEntry,
-  Quote,
   QuotesResult,
   RouteEntry,
   WarnedRouteEntry,
 } from './types.js'
 import type { Cache } from '../../cache/mod.js'
+import type { AnySdkError } from '../../errors/mod.js'
 import type { CacheSchema } from '../../types.js'
+import type { SdkWarning } from '../../warnings/mod.js'
+import type { CachedQuote } from '../quote/mod.js'
 import type { MultiRouteResponse } from 'rango-sdk'
 
 import { withNewest } from '../../cache/mod.js'
@@ -15,7 +17,7 @@ import {
   checkQuoteError,
   checkQuoteWarnings,
   checkRoutingResult,
-  omitErrorFields,
+  MAX_CACHED_QUOTES,
   toQuote,
 } from '../quote/mod.js'
 
@@ -33,83 +35,130 @@ export function checkResponse(
 
 export function toRouteEntry(slippage: string | undefined) {
   return (response: MultiRouteResponse): RouteEntry => ({
-    response,
-    quotes: response.results.map((result) => ({
-      data: toQuote(response.requestAmount, result),
-      metadata: {
-        traceId: response.traceId,
-        to: response.to,
-        slippage,
-        validationStatus: [],
-      },
-    })),
+    routeId: response.routeId,
+    metadata: {
+      traceId: response.traceId,
+      entries: response.results.map(({ requestId, scores, tags }) => ({
+        requestId,
+        scores,
+        tags,
+      })),
+    },
+    quotes: new Map(
+      response.results.map((result): [string, CachedQuote] => [
+        result.requestId,
+        {
+          data: toQuote(response.requestAmount, result),
+          metadata: {
+            traceId: response.traceId,
+            to: response.to,
+            slippage,
+            // Only a confirm checks balances.
+            validationStatus: [],
+          },
+        },
+      ]),
+    ),
   })
 }
 
+export function getCachedRouteEntry(
+  cache: Cache<CacheSchema>,
+  routeId: string,
+): RouteEntry {
+  const metadata = cache.get('routes')?.get(routeId)
+  const quotes = new Map<string, CachedQuote>()
+  for (const { requestId } of metadata?.entries ?? []) {
+    const cached = cache.get('quotes')?.get(requestId)
+    if (cached !== undefined) {
+      quotes.set(requestId, structuredClone(cached))
+    }
+  }
+  if (metadata === undefined || quotes.size === 0) {
+    throw new SdkError(
+      'INVALID_INPUT',
+      "`routeId` isn't in the client's cache: pass the route ID of one of the last 10 `quotes()` calls this client made.",
+      { metadata: { field: 'routeId', reason: 'NOT_FOUND' } },
+    )
+  }
+  return { routeId, metadata: structuredClone(metadata), quotes }
+}
+
 export function checkQuotesError(value: RouteEntry): CheckedRouteEntry {
-  const errors = value.quotes.map((quote) => {
+  const errors = new Map<string, AnySdkError>()
+  for (const [requestId, quote] of value.quotes) {
     try {
       checkQuoteError(quote)
-      return undefined
     } catch (error) {
       if (!(error instanceof SdkError)) {
         throw error
       }
-      return error
+      errors.set(requestId, error)
     }
-  })
+  }
   return { ...value, errors }
 }
 
 export function checkQuotesWarnings(
   value: CheckedRouteEntry,
 ): WarnedRouteEntry {
-  const warnings = value.quotes.map(
-    (quote) => checkQuoteWarnings(quote).warnings,
-  )
+  const warnings = new Map<string, SdkWarning[]>()
+  for (const [requestId, quote] of value.quotes) {
+    warnings.set(requestId, checkQuoteWarnings(quote).warnings)
+  }
   return { ...value, warnings }
 }
 
-export function generateResult(slippage: string | undefined) {
-  return ({ response, errors, warnings }: WarnedRouteEntry): QuotesResult => {
-    const { results, ...rest } = omitErrorFields(response)
-    return {
-      data: {
-        ...rest,
-        quotes: results.map((result, index) => {
-          const error = errors[index]
-          return {
-            data: {
-              ...result,
-              requestAmount: response.requestAmount,
-              to: response.to,
-              ...(slippage === undefined ? {} : { slippage }),
-            },
-            warnings: warnings[index],
-            ...(error === undefined ? {} : { error }),
-          }
-        }),
-      },
-      _response: response,
-    }
-  }
-}
-
-export function cacheAndReturnResult(cache: Cache<CacheSchema>) {
-  return (result: QuotesResult): QuotesResult => {
-    const quotes = new Map<string, Quote>()
-    for (const { data } of result.data.quotes) {
-      quotes.set(data.requestId, structuredClone(data))
+// Failing Quotes are cached too, since they can still be confirmed.
+export function cacheQuotes(cache: Cache<CacheSchema>) {
+  return (value: WarnedRouteEntry): WarnedRouteEntry => {
+    for (const [requestId, cached] of value.quotes) {
+      cache.set(
+        'quotes',
+        withNewest(
+          cache.get('quotes'),
+          requestId,
+          structuredClone(cached),
+          MAX_CACHED_QUOTES,
+        ),
+      )
     }
     cache.set(
-      'quotes',
+      'routes',
       withNewest(
-        cache.get('quotes'),
-        result.data.routeId,
-        quotes,
+        cache.get('routes'),
+        value.routeId,
+        structuredClone(value.metadata),
         MAX_CACHED_ROUTES,
       ),
     )
-    return result
+    return value
+  }
+}
+
+export function generateResult(value: WarnedRouteEntry): QuotesResult {
+  const { routeId, metadata, quotes, errors, warnings } = value
+  return {
+    data: metadata.entries.flatMap(({ requestId, scores, tags }) => {
+      const quote = quotes.get(requestId)
+      const quoteWarnings = warnings.get(requestId)
+      if (quote === undefined || quoteWarnings === undefined) {
+        return []
+      }
+      const error = errors.get(requestId)
+      return [
+        {
+          data: quote.data,
+          metadata: {
+            requestId,
+            warnings: quoteWarnings,
+            ...(error === undefined ? {} : { error }),
+            scores,
+            tags,
+          },
+        },
+      ]
+    }),
+    metadata: { traceId: metadata.traceId, routeId },
   }
 }

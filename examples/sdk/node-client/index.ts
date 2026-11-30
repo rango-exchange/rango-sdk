@@ -3,7 +3,7 @@
 import { SdkError } from '@rango-dev/sdk'
 
 import { confirmFirstQuote } from './confirm.js'
-import { printRoute } from './quote.js'
+import { printBestQuote } from './quote.js'
 import { printQuotes } from './quotes.js'
 
 try {
@@ -11,7 +11,7 @@ try {
   if (quotes) {
     await confirmFirstQuote(quotes)
   }
-  await printRoute()
+  await printBestQuote()
 } catch (error) {
   // Each step handles the SDK errors it expects; this catches any other.
   if (!(error instanceof SdkError)) {

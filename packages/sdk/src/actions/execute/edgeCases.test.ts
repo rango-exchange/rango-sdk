@@ -7,6 +7,7 @@ import { IDBFactory } from 'fake-indexeddb'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 
 import {
+  buildExpectedRoute,
   confirmQuote,
   confirmResponse,
   createExecutionClient,
@@ -18,7 +19,6 @@ import {
   httpClient,
   recordingNamespaces,
   resetHttpClient,
-  SELECTED_WALLETS,
   settle,
   statusResponse,
   succeeded,
@@ -102,7 +102,7 @@ describe('execute() edge cases', () => {
   ][] = [
     ['an unknown ID', async () => 'request-typo'],
     [
-      'the request ID of a quote() Route',
+      'the request ID of a Quote that quote() fetched and nobody confirmed',
       async (client) => {
         httpClient.getBestRoute.mockResolvedValue({
           ...confirmResponse('request-quoted').result,
@@ -110,13 +110,8 @@ describe('execute() edge cases', () => {
           errorCode: null,
           traceId: null,
         })
-        const { data } = await client.quote({
-          from: ETH,
-          to: USDC,
-          amount: '1',
-          selectedWallets: SELECTED_WALLETS,
-        })
-        return data.requestId
+        const { metadata } = await client.quote(ETH, USDC, '1')
+        return metadata.requestId
       },
     ],
     [
@@ -401,28 +396,26 @@ describe('confirmed cache', () => {
   const ids = (count: number): string[] =>
     Array.from({ length: count }, (_, index) => `request-${index + 1}`)
 
-  test("is undefined before the first confirm, then holds each confirm's result under its request ID", async () => {
+  test("execute() runs each confirmed request ID with that confirm's Route", async () => {
     const { client } = await createExecutionClient(recordingNamespaces())
 
-    expect(client.cache.get('confirmed')).toBeUndefined()
+    await confirmQuote(client, 'request-1')
+    await confirmQuote(client, 'request-2')
+    await client.execute('request-1', EXECUTION_OPTIONS)
+    await client.execute('request-2', EXECUTION_OPTIONS)
+    await settle()
 
-    const first = await confirmQuote(client, 'request-1')
-    const second = await confirmQuote(client, 'request-2')
-
-    const confirmed = client.cache.get('confirmed')
-    expect([...(confirmed?.keys() ?? [])]).toEqual(['request-1', 'request-2'])
-    expect(confirmed?.get('request-1')).toEqual(first)
-    expect(confirmed?.get('request-1')).not.toBe(first)
-    expect(confirmed?.get('request-2')).toEqual(second)
+    expect((await client.history.get('request-1'))?._storage.data).toEqual(
+      buildExpectedRoute('request-1'),
+    )
+    expect((await client.history.get('request-2'))?._storage.data).toEqual(
+      buildExpectedRoute('request-2'),
+    )
   })
 
   test('an 11th confirm drops the oldest, whose execute() then throws INVALID_INPUT requestId NOT_FOUND', async () => {
     const { client } = await createExecutionClient(recordingNamespaces())
     await confirmEach(client, ids(KEPT + 1))
-
-    expect([...(client.cache.get('confirmed')?.keys() ?? [])]).toEqual(
-      ids(KEPT + 1).slice(1),
-    )
 
     const error = await expectSdkError(
       client.execute('request-1', EXECUTION_OPTIONS),
@@ -442,79 +435,48 @@ describe('confirmed cache', () => {
     await confirmEach(client, ids(KEPT))
 
     await confirmQuote(client, 'request-1')
-
-    expect([...(client.cache.get('confirmed')?.keys() ?? [])]).toEqual([
-      ...ids(KEPT).slice(1),
-      'request-1',
-    ])
-
     await confirmQuote(client, 'request-11')
 
-    expect([...(client.cache.get('confirmed')?.keys() ?? [])]).toEqual([
-      ...ids(KEPT).slice(2),
-      'request-1',
-      'request-11',
-    ])
-  })
-
-  test('a slot read earlier is unchanged by a later confirm and by execute() storing the Execution', async () => {
-    const { client } = await createExecutionClient(recordingNamespaces())
-    await confirmQuote(client, 'request-1')
-    const read = client.cache.get('confirmed')
-    const before = structuredClone(read)
-
-    await confirmQuote(client, 'request-2')
+    const error = await expectSdkError(
+      client.execute('request-2', EXECUTION_OPTIONS),
+    )
+    expect(error).toMatchObject({
+      type: 'INVALID_INPUT',
+      metadata: { field: 'requestId', reason: 'NOT_FOUND' },
+    })
     await client.execute('request-1', EXECUTION_OPTIONS)
     await settle()
 
-    expect(read).toEqual(before)
-    expect([...(read?.keys() ?? [])]).toEqual(['request-1'])
+    expect((await client.history.get('request-1'))?._queue.id).toBe('request-1')
   })
 
-  test('the entry is gone from the slot once execute() has stored the Execution, and the others stay', async () => {
+  test('the other confirmed request IDs stay executable once execute() has stored one', async () => {
     const { client } = await createExecutionClient(recordingNamespaces())
     await confirmEach(client, ids(2))
 
     await client.execute('request-1', EXECUTION_OPTIONS)
+    await client.execute('request-2', EXECUTION_OPTIONS)
+    await settle()
 
     expect((await client.history.get('request-1'))?._queue.id).toBe('request-1')
-    expect([...(client.cache.get('confirmed')?.keys() ?? [])]).toEqual([
-      'request-2',
-    ])
-    await settle()
+    expect((await client.history.get('request-2'))?._queue.id).toBe('request-2')
   })
 
-  test("changing the Route confirm() returned doesn't change the kept one", async () => {
+  test("changing the Quote confirm() returned doesn't change the Route execute() stores", async () => {
     const { client } = await createExecutionClient(recordingNamespaces())
     const returned = await confirmQuote(client, 'request-1')
-    const before = structuredClone(returned)
 
-    returned.data.requestId = 'mutated'
-    returned.data.selectedWallets.ETH.address = '0xmutated'
-    const [firstSwap] = returned.data.result?.swaps ?? []
+    returned.metadata.requestId = 'mutated'
+    returned.data.requestAmount = '0'
+    const [firstSwap] = returned.data.swaps
     if (firstSwap) {
       firstSwap.toAmount = '0'
     }
-
-    expect(client.cache.get('confirmed')?.get('request-1')).toEqual(before)
-  })
-
-  test("changing a kept Route read from the slot doesn't change the stored Execution", async () => {
-    const { client } = await createExecutionClient(recordingNamespaces())
-    await confirmQuote(client, 'request-1')
-    const kept = client.cache.get('confirmed')?.get('request-1')
-    if (!kept) {
-      throw new Error('no kept Route')
-    }
-    const before = structuredClone(kept.data)
-
     await client.execute('request-1', EXECUTION_OPTIONS)
-    kept.data.requestId = 'mutated'
-    kept.data.selectedWallets.ETH.address = '0xmutated'
     await settle()
 
-    const view = await client.history.get('request-1')
-    expect(view?._queue.status).toBe('SUCCESS')
-    expect(view?._storage.data).toEqual(before)
+    expect((await client.history.get('request-1'))?._storage.data).toEqual(
+      buildExpectedRoute('request-1'),
+    )
   })
 })

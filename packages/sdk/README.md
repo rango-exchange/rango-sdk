@@ -37,16 +37,16 @@ import { client } from './rango.js'
 
 ## Methods
 
-`quote()` and `confirm()` resolve to `{ data, warnings, _response }`; `quotes()` to `{ data, _response }`, with warnings on each entry. Build on `data`; `warnings` are the [warnings](#warnings) that apply; `_response` is the legacy API's raw response, an escape hatch (to log `traceId`, say). Results are plain JSON, except an entry's `error`, which is an `SdkError`.
+`quote()`, `quotes()` and `confirm()` resolve to `{ data, metadata }`: `quote()`'s and `confirm()`'s `metadata` holds their warnings, and `quotes()` has warnings on each entry. Build on `data`; `warnings` are the [warnings](#warnings) that apply. `quote()` and `confirm()` both return a `QuoteResult`, so one piece of code renders either. Results are plain JSON, except an entry's `error`, which is an `SdkError`.
 
-`quotes()` and `confirm()` take their required inputs, then an optional `{ req, signal }`; `quote()` takes one request, then an optional `{ signal }`.
+`quote()`, `quotes()` and `confirm()` take their required inputs, then an optional `{ req, signal }`.
 
 ### `quotes()`
 
 Every available **Quote** for a swap, without a wallet.
 
 ```ts
-const { data } = await client.quotes(
+const { data, metadata } = await client.quotes(
   { blockchain: 'ETH', symbol: 'ETH', address: null },
   {
     blockchain: 'BSC',
@@ -60,74 +60,85 @@ const { data } = await client.quotes(
 
 `req` (`QuotesReq`) takes the request's optional fields, such as `slippage`, swapper filters and the affiliate fields.
 
-`data.quotes` has one `{ data, warnings, error? }` entry per server result, in its order; one bad **Quote** never fails the call. An entry's `error` (the first of `NO_RESULT`, `BRIDGE_LIMIT` or `UNKNOWN_SLIPPAGE` that fails) is attached, not thrown: disable that **Quote**, since `confirm()` doesn't check it.
+`data` has one entry per server result, in its order; one bad **Quote** never fails the call. Each entry is `{ data, metadata }`: `data` is the **Quote** (`requestAmount`, `resultType` and `swaps`), and `metadata` holds its `requestId`, `warnings`, `scores`, `tags` and an optional `error`. An entry's `error` (the first of `NO_RESULT`, `BRIDGE_LIMIT` or `UNKNOWN_SLIPPAGE` that fails) is attached, not thrown: disable that **Quote**, since `confirm()` doesn't check it. The top-level `metadata` holds the call's `routeId` and the server's `traceId` (or `null`).
 
-A successful call caches every returned **Quote** for `confirm()`; see [`client.cache`](#clientcache).
+A **Quote** has no fields for the requested assets or slippage, so remember them in your app. `confirm()` still uses the slippage the **Quote** was fetched with.
+
+A successful call caches every returned **Quote** by its request ID for `confirm()`, and the call's route ID; see [the cache](#the-cache). Pass a cached route ID alone to read the result again, synchronously and without a request:
+
+```ts
+const again = client.quotes(metadata.routeId) // the same QuotesResult
+```
+
+Each entry shows its current cached **Quote**, run through the same checks as a fresh call. Entries whose **Quote** the cache has dropped are left out. The top-level `traceId` stays the `quotes()` call's, even after one of its **Quotes** is confirmed.
+
+- Throws (from `quotes(routeId)`, synchronously): `INVALID_INPUT` (`routeId`: `NOT_FOUND`) when the route ID isn't cached, or none of its **Quotes** are.
 
 - Throws: `INVALID_INPUT`, `REQUEST_CANCELED`, `NO_RESULT`, `BAD_REQUEST`, `UNAUTHORIZED`, `FORBIDDEN`, `NOT_FOUND`, `TOO_MANY_REQUESTS`, `SERVER_ERROR`, `REQUEST_FAILED`.
-- Warnings per entry: those of `quote()` except `INSUFFICIENT_BALANCE`.
+- Warnings per entry: those of `quote()`; once its **Quote** is confirmed, `quotes(routeId)` shows those of `confirm()`.
 
 ### `confirm()`
 
-Turns the chosen **Quote** into a **Route** for the user's wallets. Pass its `requestId`; `confirm()` reads the **Quote** from the [cache](#clientcache), and calls the server even when that **Quote**'s own checks fail.
+Confirms the chosen **Quote** for the user's wallets and returns the confirmed **Quote**. Pass its entry's `metadata.requestId`; `confirm()` reads the **Quote** from the [cache](#the-cache), and calls the server even when that **Quote**'s own checks fail.
 
 ```ts
-const chosen = data.quotes.find((entry) => !entry.error)
+const chosen = data.find((entry) => !entry.metadata.error)
+if (!chosen) throw new Error('No usable Quote')
 const selectedWallets = {
   ETH: { address: '0x...', walletId: 'metamask' },
   BSC: { address: '0x...', walletId: 'metamask' },
 }
-const { data: route, warnings } = await client.confirm(
-  chosen.data.requestId,
-  selectedWallets,
-)
+const {
+  data: quote,
+  metadata: { requestId, warnings },
+} = await client.confirm(chosen.metadata.requestId, selectedWallets)
 ```
 
-`selectedWallets` (`SelectedWallets`) holds each blockchain's address and the ID of the wallet that holds it. Rango gets only the addresses; the **Route** keeps each Wallet ID.
+`selectedWallets` (`SelectedWallets`) holds each blockchain's address and the ID of the wallet that holds it. Rango gets only the addresses; the **Route** `execute()` runs keeps each Wallet ID.
 
-`req` (`ConfirmReq`) takes an optional `destination`, checked as in `quote()`. `data` is a `Route`, the same type `quote()` returns, with your `selectedWallets` and the **Quote**'s `slippage` merged in.
+`req` (`ConfirmReq`) takes an optional `destination`, checked against the destination asset's blockchain in the [blockchain list](#the-cache), fetched with the call's `signal` if not yet cached; a failed fetch caches nothing.
 
-The client keeps a copy of the result for [`execute()`](#execute) in the [cache](#clientcache)'s `confirmed` slot, for the last 10 confirms; confirming the same **Quote** again replaces it.
+`data` is the confirmed **Quote**: the confirm's `requestAmount`, `resultType` and `swaps`. `metadata` holds its `requestId`, the confirm's `traceId` (or `null`) and its `warnings`, which end with `QUOTE_CONFIRMED`: its `metadata.originalData` holds the **Original data**, the same three fields from the first fetch, so you can show what the confirm changed.
 
-- Throws: `INVALID_INPUT` (`requestId`: `NOT_FOUND`), then those of `quote()`.
-- Warnings: those of `quote()`, plus `EXCESSIVE_OUTPUT_AMOUNT_CHANGE`.
+A confirm whose checks pass replaces the cached **Quote**, so `quote(requestId)` and `quotes(routeId)` show the confirmed **Quote** and its warnings, and keeps a **Route** (the confirm's full swap plan, with your `selectedWallets` and the **Quote**'s slippage) for [`execute()`](#execute), for the last 10 confirms. `quote(requestId)` also shows the confirm's `traceId`. Confirming the same **Quote** again replaces both and keeps the first fetch's **Original data**. A confirm that fails its checks stores nothing.
+
+- Throws: `INVALID_INPUT` (`requestId`: `NOT_FOUND`, when the **Quote** isn't among the last 100 the client cached), then those of `quote()`.
+- Warnings: those of `quote()`, plus `INSUFFICIENT_BALANCE`, `EXCESSIVE_OUTPUT_AMOUNT_CHANGE` and, last, `QUOTE_CONFIRMED`.
 
 ### `quote()`
 
-The best **Route** in one step, when you have the user's wallets.
+The best **Quote** for a swap, without a wallet. It takes the same arguments as `quotes()`.
 
 ```ts
-const { data: route, warnings } = await client.quote({
-  from,
-  to,
-  amount,
-  selectedWallets,
+const { data: quote, metadata } = await client.quote(from, to, '1', {
+  req: { slippage: '1' },
 })
 ```
 
-`selectedWallets` is as in `confirm()`. `data` is a `Route`, as from `confirm()`, with the request's `selectedWallets` and `slippage` merged in. A set `destination` is checked against `to`'s blockchain in the [blockchain list](#clientcache), fetched with the call's `signal` if not yet cached; a failed fetch caches nothing.
+`data` is the **Quote**, as in a `quotes()` entry. `metadata` holds its `requestId`, the server's `traceId` (or `null`) and its `warnings`. No wallet is sent, so balances aren't checked: `confirm()` the **Quote** to check them and to execute it.
 
-With `checkPrerequisites: false` the server skips the balance check: no `INSUFFICIENT_BALANCE`, and `createTransaction` may refuse the request ID.
-
-- Throws: `INVALID_INPUT`, `REQUEST_CANCELED`, `NO_RESULT`, `BAD_REQUEST`, `UNAUTHORIZED`, `FORBIDDEN`, `NOT_FOUND`, `TOO_MANY_REQUESTS`, `SERVER_ERROR`, `REQUEST_FAILED`, `BRIDGE_LIMIT`, `UNKNOWN_SLIPPAGE`.
-- Warnings: `HIGH_VALUE_LOSS`, `UNKNOWN_PRICE`, `INSUFFICIENT_SLIPPAGE`, `HIGH_SLIPPAGE`, `HIGH_FEE`, `LONG_DURATION`, `INSUFFICIENT_BALANCE`.
-
-### `client.cache`
-
-Each client keeps its own in-memory cache, which the SDK fills. Read it with `get`:
+A successful call caches the **Quote** by its request ID, for `confirm()`; see [the cache](#the-cache). Pass a cached request ID alone to read the result again, synchronously and without a request:
 
 ```ts
-const quotes = client.cache.get('quotes') // ReadonlyMap<string, ReadonlyMap<string, Quote>>, or undefined
-const quote = client.cache.get('quotes')?.get(routeId)?.get(requestId) // a Quote, or undefined
-const confirmed = client.cache.get('confirmed') // ReadonlyMap<string, ConfirmResult>, or undefined
-const blockchains = client.cache.get('blockchains') // readonly BlockchainMeta[], or undefined
+const again = client.quote(metadata.requestId) // the same QuoteResult
 ```
 
-- `quotes`: the **Quotes** of successful `quotes()` calls, keyed by route ID, then by request ID. The client keeps the last 10 route IDs and drops the oldest.
-- `confirmed`: the results of successful `confirm()` calls, keyed by request ID: the **Routes** `execute()` can start. The client keeps the last 10 and drops the oldest; confirming a request ID again replaces its entry and makes it the newest. `execute()` drops an entry once it has stored the **Execution**.
-- `blockchains`: the blockchain list `quote()` and `confirm()` check a `destination` against. It is fetched on first need, kept for the client's lifetime and never refetched; a failed fetch caches nothing.
+It runs the same checks as a fresh call. Once the **Quote** is confirmed, its warnings are those of `confirm()`.
 
-The cache is read-only: don't mutate what you read.
+- Throws (from `quote(requestId)`, synchronously): `INVALID_INPUT` (`requestId`: `NOT_FOUND`) when the request ID isn't cached; or `NO_RESULT`, `BRIDGE_LIMIT` or `UNKNOWN_SLIPPAGE` when the cached **Quote** fails its checks.
+- Throws: `INVALID_INPUT`, `REQUEST_CANCELED`, `NO_RESULT`, `BAD_REQUEST`, `UNAUTHORIZED`, `FORBIDDEN`, `NOT_FOUND`, `TOO_MANY_REQUESTS`, `SERVER_ERROR`, `REQUEST_FAILED`, `BRIDGE_LIMIT`, `UNKNOWN_SLIPPAGE`.
+- Warnings: `HIGH_VALUE_LOSS`, `UNKNOWN_PRICE`, `INSUFFICIENT_SLIPPAGE`, `HIGH_SLIPPAGE`, `HIGH_FEE`, `LONG_DURATION`.
+
+### The cache
+
+Each client keeps its own private, in-memory cache, which the SDK fills and reads; nothing outside the client can read or change it.
+
+- **Quotes**: the last 100 **Quotes** of successful `quote()` and `quotes()` calls, by request ID, for `confirm()` and `quote(requestId)`. A successful `confirm()` replaces its **Quote** with the confirmed one. The oldest is dropped first.
+- **Route IDs**: the last 10 route IDs of successful `quotes()` calls, for `quotes(routeId)`. A repeated route ID replaces its entry and becomes the newest.
+- **Confirmed Routes**: the **Route** of each successful `confirm()` call, by request ID: the **Routes** `execute()` can start. The client keeps the last 10 and drops the oldest; confirming a request ID again replaces its entry and makes it the newest. `execute()` drops an entry once it has stored the **Execution**; the confirmed **Quote** stays, for `quote(requestId)`.
+- **Blockchain list**: the list `confirm()` checks a `destination` against. It is fetched on first need, kept for the client's lifetime and never refetched; a failed fetch caches nothing.
+
+Everything is copied in and out, so changing a result never changes what the client keeps.
 
 ## Execution
 
@@ -220,7 +231,7 @@ The adapters ship separately, in [`@rango-dev/sdk-adapter-hub3`](https://github.
 Runs a confirmed **Route** to its end, or unblocks its stored **Execution**.
 
 ```ts
-await client.execute(route.requestId, {
+await client.execute(requestId, {
   transactionOptions: {
     slippage: '1',
     validations: { balance: true, fee: true },
@@ -230,7 +241,7 @@ await client.execute(route.requestId, {
 
 `ExecutionOptions`: `transactionOptions` is sent to `/tx/create` for every step (`slippage` required, `infiniteApprove` and `validations` sent as given); `swapMode`, `'swap'` (the default) or `'refuel'`, is only stored. The SDK stores a copy, so changing the object afterwards changes nothing.
 
-- **A new Execution:** pass the `requestId` of a **Route** `confirm()` returned. It resolves once the **Execution** is stored and its first task has started, and the **Route** leaves the [cache](#clientcache)'s `confirmed` slot.
+- **A new Execution:** pass the `metadata.requestId` of a `confirm()` result; the latest confirm of that request ID runs. It resolves once the **Execution** is stored and its first task has started, and the **Route** leaves the [cache](#the-cache).
 - **A `BLOCKED` Execution:** call `execute(requestId)` with no options to run its wallet checks again. Call it on every wallet event (connect, account, network), never from a `stepEvent` or `changed` handler, so unblocking never loops into network prompts.
 - **Any other stored Execution** is left as it is, and given options are ignored. An ended one is final: a new attempt starts from a new **Quote**.
 
@@ -262,7 +273,7 @@ Call `resume()` at mount in every app: it builds the execution engine and resume
 ### `history`
 
 ```ts
-const item = await client.history.get(route.requestId) // a HistoryItem, or undefined
+const item = await client.history.get(requestId) // a HistoryItem, or undefined
 const items = await client.history.getAll()
 ```
 
@@ -291,7 +302,7 @@ Events may fire again when a task runs again after a reload, so make your handle
 
 Each execution method throws only `SdkError`, apart from an error your `emitter` throws:
 
-- `INVALID_INPUT`: `execution` `MISSING` from every execution method on a client built with no `execution` config. From `execute()`: `requestId` `NOT_FOUND` (no confirmed **Route** and no stored **Execution**, such as a **Route** from `quote()`), or `options` `MISSING`.
+- `INVALID_INPUT`: `execution` `MISSING` from every execution method on a client built with no `execution` config. From `execute()`: `requestId` `NOT_FOUND` (no confirmed **Route** and no stored **Execution**, such as a **Quote** from `quote()` that was never confirmed), or `options` `MISSING`.
 - `CLIENT_PAUSED`, from `execute()` of a new **Route** or from `cancel()`, in a paused client: nothing is stored and a **Route** stays confirmed, so call `resume()`, then call the method again.
 - `REQUEST_FAILED`: the execution engine can't be loaded, `execute()` can't store the **Execution**, `pause()` can't pause, or `delete()` can't remove it, with core's error as `cause`.
 
@@ -314,51 +325,54 @@ A swap that fails while it runs is never thrown: the **Execution** ends `FAILED`
 
 ## Errors
 
-Every method failure rejects with an `SdkError`. Switch on `type` to narrow `metadata` (TypeScript 5.3+). `AnySdkError` is an `SdkError` of any type, and the type of a `quotes()` entry's `error`. `cause` holds the transport error, or the API response for a `REQUEST_FAILED` the server reported. When a request is rejected, `message` is the response body's `error`, or `The request failed.` when there is none. `HttpErrorType` is the set of types a rejected request can get from its HTTP status: `BAD_REQUEST` to `REQUEST_FAILED` in the table below. `REQUEST_FAILED` also covers failures without an HTTP response. An error from checking a response, such as `NO_RESULT` for a result with no swaps, `BRIDGE_LIMIT` or `UNKNOWN_SLIPPAGE`, has no `cause`. A swap that fails while it runs is not thrown: it is stored on its **Execution**; see [Errors and failures](#errors-and-failures).
+Methods reject with an `SdkError`; the cached reads, `quote(requestId)` and `quotes(routeId)`, throw it synchronously. Switch on `type` to narrow `metadata` (TypeScript 5.3+). `AnySdkError` is an `SdkError` of any type, and the type of a `quotes()` entry's `error`. `cause` holds the transport error, or the API response for a `REQUEST_FAILED` the server reported. When a request is rejected, `message` is the response body's `error`, or `The request failed.` when there is none. `HttpErrorType` is the set of types a rejected request can get from its HTTP status: `BAD_REQUEST` to `REQUEST_FAILED` in the table below. `REQUEST_FAILED` also covers failures without an HTTP response. An error from checking a response, such as `NO_RESULT` for a result with no swaps, `BRIDGE_LIMIT` or `UNKNOWN_SLIPPAGE`, has no `cause`. A swap that fails while it runs is not thrown: it is stored on its **Execution**; see [Errors and failures](#errors-and-failures).
 
 ```ts
 try {
-  await client.quote(request)
+  await client.quote(from, to, amount)
 } catch (error) {
   if (error instanceof SdkError && error.type === 'BRIDGE_LIMIT')
     console.log(error.metadata.swap.fromAmountMaxValue)
 }
 ```
 
-| Type                | Thrown when                                                                                                                                                                                                                                                                           | `metadata`                               |
-| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------- |
-| `INVALID_INPUT`     | An input is invalid, before any request except `destination`'s blockchain list fetch. `to`: `SAME_ASSET`; `amount`: `NOT_A_NUMBER`, `NOT_POSITIVE`; `requestId`: `NOT_FOUND`; `destination`: `NO_ADDRESS_PATTERNS`, `PATTERN_MISMATCH`; `options`: `MISSING`; `execution`: `MISSING`. | `{ field, reason }`                      |
-| `REQUEST_CANCELED`  | The `signal` aborted, including a timeout.                                                                                                                                                                                                                                            | none                                     |
-| `NO_RESULT`         | No route: no result, or a result with no swaps.                                                                                                                                                                                                                                       | `{ diagnosisMessage? }`                  |
-| `BAD_REQUEST`       | HTTP 400.                                                                                                                                                                                                                                                                             | none                                     |
-| `UNAUTHORIZED`      | HTTP 401.                                                                                                                                                                                                                                                                             | none                                     |
-| `FORBIDDEN`         | HTTP 403.                                                                                                                                                                                                                                                                             | none                                     |
-| `NOT_FOUND`         | HTTP 404.                                                                                                                                                                                                                                                                             | none                                     |
-| `TOO_MANY_REQUESTS` | HTTP 429.                                                                                                                                                                                                                                                                             | none                                     |
-| `SERVER_ERROR`      | HTTP 500 to 599.                                                                                                                                                                                                                                                                      | none                                     |
-| `REQUEST_FAILED`    | Any other HTTP, network or API error; its code and trace ID are on `cause`. For an [execution method](#execution), the execution engine can't be loaded, paused or store the **Execution**, or `delete()` can't remove it, with core's error as `cause`.                              | none                                     |
-| `BRIDGE_LIMIT`      | A swap's input amount is outside its limits.                                                                                                                                                                                                                                          | `{ swap, limit, limitValue, exclusive }` |
-| `UNKNOWN_SLIPPAGE`  | Rango failed to compute a swap's slippage.                                                                                                                                                                                                                                            | `{ swapIndex }`                          |
-| `CLIENT_PAUSED`     | `execute()` of a new **Route**, or `cancel()`, in a paused client.                                                                                                                                                                                                                    | none                                     |
+| Type                | Thrown when                                                                                                                                                                                                                                                                                                   | `metadata`                               |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------- |
+| `INVALID_INPUT`     | An input is invalid, before any request except `destination`'s blockchain list fetch. `to`: `SAME_ASSET`; `amount`: `NOT_A_NUMBER`, `NOT_POSITIVE`; `requestId`: `NOT_FOUND`; `routeId`: `NOT_FOUND`; `destination`: `NO_ADDRESS_PATTERNS`, `PATTERN_MISMATCH`; `options`: `MISSING`; `execution`: `MISSING`. | `{ field, reason }`                      |
+| `REQUEST_CANCELED`  | The `signal` aborted, including a timeout.                                                                                                                                                                                                                                                                    | none                                     |
+| `NO_RESULT`         | No route: no result, or a result with no swaps.                                                                                                                                                                                                                                                               | `{ diagnosisMessage? }`                  |
+| `BAD_REQUEST`       | HTTP 400.                                                                                                                                                                                                                                                                                                     | none                                     |
+| `UNAUTHORIZED`      | HTTP 401.                                                                                                                                                                                                                                                                                                     | none                                     |
+| `FORBIDDEN`         | HTTP 403.                                                                                                                                                                                                                                                                                                     | none                                     |
+| `NOT_FOUND`         | HTTP 404.                                                                                                                                                                                                                                                                                                     | none                                     |
+| `TOO_MANY_REQUESTS` | HTTP 429.                                                                                                                                                                                                                                                                                                     | none                                     |
+| `SERVER_ERROR`      | HTTP 500 to 599.                                                                                                                                                                                                                                                                                              | none                                     |
+| `REQUEST_FAILED`    | Any other HTTP, network or API error; its code and trace ID are on `cause`. For an [execution method](#execution), the execution engine can't be loaded, paused or store the **Execution**, or `delete()` can't remove it, with core's error as `cause`.                                                      | none                                     |
+| `BRIDGE_LIMIT`      | A swap's input amount is outside its limits.                                                                                                                                                                                                                                                                  | `{ swap, limit, limitValue, exclusive }` |
+| `UNKNOWN_SLIPPAGE`  | Rango failed to compute a swap's slippage.                                                                                                                                                                                                                                                                    | `{ swapIndex }`                          |
+| `CLIENT_PAUSED`     | `execute()` of a new **Route**, or `cancel()`, in a paused client.                                                                                                                                                                                                                                            | none                                     |
 
-`UNKNOWN_SLIPPAGE`'s `swapIndex` is the zero-based index of the first swap whose slippage Rango failed to compute. On a `quotes()` entry, it's an index in the entry's `data.swaps`. Thrown by `quote()` or `confirm()`, it's an index in the new response's swaps, which aren't returned: after a `confirm()`, don't use it on the **Quote** you're showing, since the swaps can differ.
+`UNKNOWN_SLIPPAGE`'s `swapIndex` is the zero-based index of the first swap whose slippage Rango failed to compute. On a `quotes()` entry, it's an index in the entry's `data.swaps`; thrown by `quote(requestId)`, in the cached **Quote**'s swaps. Thrown by any other `quote()` or by `confirm()`, it's an index in the new response's swaps, which aren't returned: after a `confirm()`, don't use it on the **Quote** you're showing, since the swaps can differ.
 
 The metadata types are exported, and their fields are documented in your editor.
 
 ## Warnings
 
-A warning means the result is usable but risky. Every warning that applies is returned, never thrown, as `{ type, message, metadata }` (`SdkWarning`): switch on `type` to read `metadata`. `message` is an English sentence for developers, like `Error.message`; a UI words and translates a warning from `type` and `metadata`. The price, slippage, fee and duration warnings are the same in `quote()`, `quotes()` and `confirm()`, and they value the output as the last swap's `toAmount`.
+A warning means the result is usable but risky. Every warning that applies is returned, never thrown, as `{ type, message, metadata }` (`SdkWarning`): switch on `type` to read `metadata`. `message` is an English sentence for developers, like `Error.message`; a UI words and translates a warning from `type` and `metadata`. The price, slippage, fee and duration warnings are the same whichever of `quote()`, `quotes()` or `confirm()` fetched the **Quote**, and they value the output as the last swap's `toAmount`.
 
-| Type                             | Raised when                                                     | `metadata`                                                                   | Returned by                                               |
-| -------------------------------- | --------------------------------------------------------------- | ---------------------------------------------------------------------------- | --------------------------------------------------------- |
-| `HIGH_VALUE_LOSS`                | The price impact matches a high value loss threshold.           | `inputUsdValue`, `outputUsdValue`, `priceImpact`, `totalFee`, `warningLevel` | all                                                       |
-| `UNKNOWN_PRICE`                  | The input's or output's USD value is unknown.                   | none                                                                         | all                                                       |
-| `INSUFFICIENT_SLIPPAGE`          | The slippage is below what a swap recommends.                   | `recommendedSlippages`, `minRequiredSlippage`                                | all                                                       |
-| `HIGH_SLIPPAGE`                  | The slippage is above the high slippage and the minimum needed. | `slippage`                                                                   | all                                                       |
-| `HIGH_FEE`                       | The total fee is at or above the high fee.                      | `totalFee`                                                                   | all                                                       |
-| `LONG_DURATION`                  | The estimated time is at or above the long duration.            | `estimatedTimeInSeconds`                                                     | all                                                       |
-| `INSUFFICIENT_BALANCE`           | A wallet lacks an asset (one warning per asset).                | `blockchain`, `address`, `asset`, `required`, `current`, `reason`            | `confirm()`, `quote()` unless `checkPrerequisites: false` |
-| `EXCESSIVE_OUTPUT_AMOUNT_CHANGE` | The confirmed output is worth much less than the **Quote**'s.   | `usdValueChange`, `percentageChange`                                         | `confirm()`                                               |
+| Type                             | Raised when                                                           | `metadata`                                                                   | Returned by           |
+| -------------------------------- | --------------------------------------------------------------------- | ---------------------------------------------------------------------------- | --------------------- |
+| `HIGH_VALUE_LOSS`                | The price impact matches a high value loss threshold.                 | `inputUsdValue`, `outputUsdValue`, `priceImpact`, `totalFee`, `warningLevel` | all                   |
+| `UNKNOWN_PRICE`                  | The input's or output's USD value is unknown.                         | none                                                                         | all                   |
+| `INSUFFICIENT_SLIPPAGE`          | The slippage is below what a swap recommends.                         | `recommendedSlippages`, `minRequiredSlippage`                                | all                   |
+| `HIGH_SLIPPAGE`                  | The slippage is above the high slippage and the minimum needed.       | `slippage`                                                                   | all                   |
+| `HIGH_FEE`                       | The total fee is at or above the high fee.                            | `totalFee`                                                                   | all                   |
+| `LONG_DURATION`                  | The estimated time is at or above the long duration.                  | `estimatedTimeInSeconds`                                                     | all                   |
+| `INSUFFICIENT_BALANCE`           | A wallet lacks an asset (one warning per asset).                      | `blockchain`, `address`, `asset`, `required`, `current`, `reason`            | a confirmed **Quote** |
+| `EXCESSIVE_OUTPUT_AMOUNT_CHANGE` | The confirmed output is worth much less than the **Original data**'s. | `usdValueChange`, `percentageChange`                                         | a confirmed **Quote** |
+| `QUOTE_CONFIRMED`                | The **Quote** is confirmed; always the last warning.                  | `originalData`                                                               | a confirmed **Quote** |
+
+A confirmed **Quote** is one from `confirm()`, or from `quote(requestId)` and `quotes(routeId)` after a confirm. One that was never confirmed has none of the last three.
 
 The [thresholds](#thresholds) are fixed; how each figure is computed is in the JSDoc of `SdkWarningMetadata` and the `…WarningMetadata` types, in your editor.
 
@@ -369,6 +383,8 @@ function describe(warning: SdkWarning): string {
       return `You lose ${(-warning.metadata.priceImpact).toFixed(2)}% of the value.`
     case 'INSUFFICIENT_BALANCE':
       return `Top up ${warning.metadata.asset.symbol} on ${warning.metadata.blockchain}.`
+    case 'QUOTE_CONFIRMED':
+      return `First quoted for ${warning.metadata.originalData.requestAmount}.`
     default:
       return warning.type
   }

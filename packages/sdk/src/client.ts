@@ -1,23 +1,15 @@
 import type {
   ConfirmOptions,
-  ConfirmResult,
   ExecutionEngine,
   ExecutionHistory,
   ExecutionOptions,
-  QuoteRequest,
   QuoteResult,
   QuotesOptions,
   QuotesResult,
   SelectedWallets,
 } from './actions/mod.js'
 import type { RangoClientConfig, ResolvedConfig } from './configs.js'
-import type {
-  CacheSchema,
-  ClientState,
-  LegacyClient,
-  ReadonlyCache,
-  RequestOptions,
-} from './types.js'
+import type { CacheSchema, ClientState, LegacyClient } from './types.js'
 import type { Asset } from 'rango-sdk'
 
 import { RangoClient as LegacyRangoClient } from 'rango-sdk'
@@ -32,6 +24,8 @@ import {
   getAllExecutions,
   getExecution,
   pauseExecutions,
+  readQuote,
+  readQuotes,
   resumeExecutions,
   startOrUnblockExecution,
 } from './actions/mod.js'
@@ -41,13 +35,6 @@ import { SdkError, throwSdkError } from './errors/mod.js'
 
 export class RangoClient {
   /**
-   * What this client has cached. Read only.
-   *
-   * @see https://github.com/rango-exchange/rango-sdk/blob/main/packages/sdk/README.md#clientcache
-   */
-  readonly cache: ReadonlyCache
-
-  /**
    * The Executions stored in this browser, each as a `HistoryItem`.
    *
    * @returns `get()`: the Execution's `HistoryItem`, or `undefined` for an unknown request ID. `getAll()`: one
@@ -55,7 +42,7 @@ export class RangoClient {
    * @throws {@link SdkError}
    * @example
    * ```ts
-   * const item = await client.history.get(route.requestId) // a HistoryItem, or undefined
+   * const item = await client.history.get(requestId) // a HistoryItem, or undefined
    * const items = await client.history.getAll()
    * ```
    * @see https://github.com/rango-exchange/rango-sdk/blob/main/packages/sdk/README.md#history
@@ -84,7 +71,6 @@ export class RangoClient {
       this.#config.baseUrl,
     )
     this.#cache = new Cache()
-    this.cache = { get: (key) => this.#cache.get(key) }
     this.history = {
       get: async (requestId) => getExecution(this.#state(), requestId),
       getAll: async () => getAllExecutions(this.#state()),
@@ -92,41 +78,72 @@ export class RangoClient {
   }
 
   /**
-   * The best Route in one step, when you have the user's wallets.
+   * A cached Quote, without a request.
    *
-   * A set `destination` is checked against the cached blockchain list, fetched on first need.
-   *
-   * @param request - `checkPrerequisites` defaults to `true`.
-   * @returns `data`: a Route, and the `warnings` that apply.
+   * @param requestId - The `metadata.requestId` of a `quote()` result or a `quotes()` entry.
+   * @returns `data`: the Quote. `metadata`: its `requestId`, its `warnings`, and the `traceId` of its fetch or its
+   * latest successful confirm.
    * @throws {@link SdkError}
    * @example
    * ```ts
-   * const { data: route, warnings } = await client.quote({
-   *   from,
-   *   to,
-   *   amount,
-   *   selectedWallets,
+   * const again = client.quote(metadata.requestId) // the same QuoteResult
+   * ```
+   * @see https://github.com/rango-exchange/rango-sdk/blob/main/packages/sdk/README.md#quote
+   */
+  quote(requestId: string): QuoteResult
+  /**
+   * The best Quote for a swap, without a wallet.
+   *
+   * @returns `data`: the Quote. `metadata`: its `requestId`, `warnings` and `/routing/best` `traceId`.
+   * @throws {@link SdkError}
+   * @example
+   * ```ts
+   * const { data: quote, metadata } = await client.quote(from, to, '1', {
+   *   req: { slippage: '1' },
    * })
    * ```
    * @see https://github.com/rango-exchange/rango-sdk/blob/main/packages/sdk/README.md#quote
    */
-  async quote(
-    request: QuoteRequest,
-    opts?: RequestOptions,
-  ): Promise<QuoteResult> {
-    return fetchQuote(this.#state(), request, opts)
+  quote(
+    from: Asset,
+    to: Asset,
+    amount: string,
+    options?: QuotesOptions,
+  ): Promise<QuoteResult>
+  quote(
+    ...args:
+      | [requestId: string]
+      | [from: Asset, to: Asset, amount: string, options?: QuotesOptions]
+  ): QuoteResult | Promise<QuoteResult> {
+    if (args.length === 1) {
+      return readQuote(this.#cache, args[0])
+    }
+    return fetchQuote(this.#state(), ...args)
   }
 
   /**
-   * Every available Quote for a swap, without a wallet.
+   * The entries of an earlier `quotes()` call, from the cache, without a request.
    *
-   * Each successful call caches the returned Quotes for `confirm()`.
-   *
-   * @returns `data.quotes`: one entry per server result, with its `warnings`. An entry's `error` is attached, not thrown.
+   * @param routeId - The `metadata.routeId` of a result one of this client's `quotes()` calls returned.
+   * @returns `data`: one entry per cached Quote, in the server's order. `metadata`: the route ID and the
+   * `/routing/bests` trace ID.
    * @throws {@link SdkError}
    * @example
    * ```ts
-   * const { data } = await client.quotes(
+   * const again = client.quotes(metadata.routeId) // the same QuotesResult
+   * ```
+   * @see https://github.com/rango-exchange/rango-sdk/blob/main/packages/sdk/README.md#quotes
+   */
+  quotes(routeId: string): QuotesResult
+  /**
+   * Every available Quote for a swap, without a wallet.
+   *
+   * @returns `data`: one entry per server result, in the server's order, each with its Quote in `data` and any
+   * `error` attached in `metadata`, not thrown. `metadata`: the `routeId` and `traceId`.
+   * @throws {@link SdkError}
+   * @example
+   * ```ts
+   * const { data, metadata } = await client.quotes(
    *   { blockchain: 'ETH', symbol: 'ETH', address: null },
    *   {
    *     blockchain: 'BSC',
@@ -139,35 +156,41 @@ export class RangoClient {
    * ```
    * @see https://github.com/rango-exchange/rango-sdk/blob/main/packages/sdk/README.md#quotes
    */
-  async quotes(
+  quotes(
     from: Asset,
     to: Asset,
     amount: string,
     options?: QuotesOptions,
-  ): Promise<QuotesResult> {
-    return fetchQuotes(this.#state(), from, to, amount, options)
+  ): Promise<QuotesResult>
+  quotes(
+    ...args:
+      | [routeId: string]
+      | [from: Asset, to: Asset, amount: string, options?: QuotesOptions]
+  ): QuotesResult | Promise<QuotesResult> {
+    if (args.length === 1) {
+      return readQuotes(this.#cache, args[0])
+    }
+    return fetchQuotes(this.#state(), ...args)
   }
 
   /**
-   * Turns the cached Quote with this request ID into a Route for the user's wallets.
+   * Confirms the cached Quote with this request ID for the user's wallets, and returns the confirmed Quote.
    *
-   * A set `req.destination` is checked as in `quote()`. A copy of the result is kept in the cache's
-   * `confirmed` slot for `execute()`, for the last 10 confirms; confirming the same Quote again replaces it.
-   *
-   * @param requestId - The `requestId` of a Quote cached by `quotes()`.
-   * @returns `data`: a Route, and the `warnings` that apply.
+   * @param requestId - The `metadata.requestId` of a `quote()` result or a `quotes()` entry.
+   * @returns `data`: the confirmed Quote. `metadata`: its `requestId`, the confirm's `traceId`, and its `warnings`,
+   * the last of which holds the original data.
    * @throws {@link SdkError}
    * @example
    * ```ts
-   * const chosen = data.quotes.find((entry) => !entry.error)
+   * const chosen = data.find((entry) => !entry.metadata.error)
    * const selectedWallets = {
    *   ETH: { address: '0x...', walletId: 'metamask' },
    *   BSC: { address: '0x...', walletId: 'metamask' },
    * }
-   * const { data: route, warnings } = await client.confirm(
-   *   chosen.data.requestId,
-   *   selectedWallets,
-   * )
+   * const {
+   *   data: quote,
+   *   metadata: { requestId, warnings },
+   * } = await client.confirm(chosen.metadata.requestId, selectedWallets)
    * ```
    * @see https://github.com/rango-exchange/rango-sdk/blob/main/packages/sdk/README.md#confirm
    */
@@ -175,19 +198,19 @@ export class RangoClient {
     requestId: string,
     selectedWallets: SelectedWallets,
     options?: ConfirmOptions,
-  ): Promise<ConfirmResult> {
+  ): Promise<QuoteResult> {
     return confirmQuote(this.#state(), requestId, selectedWallets, options)
   }
 
   /**
-   * Runs a confirmed Route to its end, or unblocks its stored Execution.
+   * Runs the latest confirm of a Quote to its end, or unblocks its stored Execution.
    *
-   * @param requestId - The `requestId` of a Route that `confirm()` returned, or of a stored Execution.
+   * @param requestId - The `metadata.requestId` of a `confirm()` result, or the request ID of a stored Execution.
    * @returns Once the Execution is stored and its first task has started.
    * @throws {@link SdkError}
    * @example
    * ```ts
-   * await client.execute(route.requestId, {
+   * await client.execute(requestId, {
    *   transactionOptions: {
    *     slippage: '1',
    *     validations: { balance: true, fee: true },
@@ -207,7 +230,7 @@ export class RangoClient {
    * @throws {@link SdkError}
    * @example
    * ```ts
-   * await client.cancel(route.requestId)
+   * await client.cancel(requestId)
    * ```
    * @see https://github.com/rango-exchange/rango-sdk/blob/main/packages/sdk/README.md#cancel
    */
@@ -222,7 +245,7 @@ export class RangoClient {
    * @throws {@link SdkError}
    * @example
    * ```ts
-   * await client.delete(route.requestId)
+   * await client.delete(requestId)
    * ```
    * @see https://github.com/rango-exchange/rango-sdk/blob/main/packages/sdk/README.md#delete
    */

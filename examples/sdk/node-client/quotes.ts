@@ -1,4 +1,4 @@
-import type { Asset, QuotesData, QuotesReq } from '@rango-dev/sdk'
+import type { Asset, QuotesReq, QuotesResult } from '@rango-dev/sdk'
 
 import { SdkError } from '@rango-dev/sdk'
 
@@ -25,27 +25,33 @@ const to: Asset = {
 // The optional fields sent to the server.
 const req: QuotesReq = { slippage: '1.0', ...affiliate }
 
-export async function printQuotes(): Promise<QuotesData | undefined> {
+export async function printQuotes(): Promise<QuotesResult | undefined> {
   try {
-    // The client adds the returned Quotes to its cached `quotes` map, under `data.routeId` then request ID, for confirm().
-    const { data } = await client.quotes(from, to, '0.1', {
+    // Cached by request ID, for confirm().
+    const result = await client.quotes(from, to, '0.1', {
       req,
       signal: AbortSignal.timeout(TIMEOUT_MS),
     })
 
-    for (const entry of data.quotes) {
+    for (const entry of result.data) {
       const quote = entry.data
-      const swappers = quote.swaps.map((swap) => swap.swapperId).join(' -> ')
-      const tags = quote.tags.map((tag) => tag.label).join(', ')
-      console.log(
-        `${data.requestAmount} ${data.from.symbol} -> ${quote.outputAmount} ${data.to.symbol} via ${swappers}${tags ? ` [${tags}]` : ''}`,
-      )
-      printWarnings(entry.warnings)
-      if (entry.error) {
-        console.log(`  Can't be confirmed: ${entry.error.type}`)
+      if (quote.swaps.length > 0) {
+        const swappers = quote.swaps.map((swap) => swap.swapperId).join(' -> ')
+        const outputAmount = quote.swaps[quote.swaps.length - 1]?.toAmount
+        const tags = entry.metadata.tags.map((tag) => tag.label).join(', ')
+        console.log(
+          `${quote.requestAmount} ${from.symbol} -> ${outputAmount} ${to.symbol} via ${swappers}${tags ? ` [${tags}]` : ''}`,
+        )
+      } else {
+        console.log(`Quote ${entry.metadata.requestId} has no swaps.`)
+      }
+      printWarnings(entry.metadata.warnings)
+      if (entry.metadata.error) {
+        console.log(`  Can't be confirmed: ${entry.metadata.error.type}`)
       }
     }
-    return data
+    // Reads the cache, with no request.
+    return client.quotes(result.metadata.routeId)
   } catch (error) {
     if (!(error instanceof SdkError)) {
       throw error

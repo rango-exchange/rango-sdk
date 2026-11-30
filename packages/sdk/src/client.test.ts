@@ -131,6 +131,7 @@ describe('warning exports', () => {
       LONG_DURATION: Sdk.LongDurationWarningMetadata
       INSUFFICIENT_BALANCE: Sdk.InsufficientBalanceWarningMetadata
       EXCESSIVE_OUTPUT_AMOUNT_CHANGE: Sdk.ExcessiveOutputAmountChangeWarningMetadata
+      QUOTE_CONFIRMED: Sdk.QuoteConfirmedWarningMetadata
     }>()
     expectTypeOf<
       Sdk.HighValueLossWarningMetadata['warningLevel']

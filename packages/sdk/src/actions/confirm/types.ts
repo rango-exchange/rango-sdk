@@ -1,5 +1,4 @@
-import type { SdkWarning } from '../../warnings/mod.js'
-import type { Route } from '../quote/mod.js'
+import type { KeyedQuote, Route } from '../quote/mod.js'
 import type {
   ConfirmRouteRequest,
   ConfirmRouteResponse,
@@ -17,15 +16,11 @@ export type ConfirmOptions = {
   signal?: AbortSignal
 }
 
-export type ConfirmResult = {
-  data: Route
-  warnings: SdkWarning[]
-  _response: ConfirmRouteResponse
-}
-
 export type CheckedResponse = {
-  response: ConfirmRouteResponse
+  traceId: number | null
   route: Omit<NonNullable<ConfirmRouteResponse['result']>, 'result'> & {
     result: SimulationResult
   }
 }
+
+export type ConfirmedQuote = KeyedQuote & { route: Route }

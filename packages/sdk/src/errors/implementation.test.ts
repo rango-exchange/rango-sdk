@@ -103,6 +103,7 @@ describe('SdkError', () => {
       case 'INVALID_INPUT':
         expectTypeOf(caught.metadata.field).toEqualTypeOf<
           | 'requestId'
+          | 'routeId'
           | 'to'
           | 'amount'
           | 'destination'
@@ -111,6 +112,9 @@ describe('SdkError', () => {
         >()
         switch (caught.metadata.field) {
           case 'requestId':
+            expectTypeOf(caught.metadata.reason).toEqualTypeOf<'NOT_FOUND'>()
+            break
+          case 'routeId':
             expectTypeOf(caught.metadata.reason).toEqualTypeOf<'NOT_FOUND'>()
             break
           case 'to':

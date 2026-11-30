@@ -8,6 +8,8 @@ export function describeInvalidInput({
   switch (field) {
     case 'requestId':
       return 'This Quote is no longer cached. Fetch the quotes again.'
+    case 'routeId':
+      return 'These quotes are no longer cached. Fetch them again.'
     case 'to':
       return 'Choose two different assets.'
     case 'amount':

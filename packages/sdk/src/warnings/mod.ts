@@ -8,6 +8,7 @@ export type {
   InsufficientBalanceWarningMetadata,
   InsufficientSlippageWarningMetadata,
   LongDurationWarningMetadata,
+  QuoteConfirmedWarningMetadata,
   RecommendedSlippage,
   SdkWarningMetadata,
 } from './definition.js'

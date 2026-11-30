@@ -1,16 +1,22 @@
 export {
+  cacheQuote,
   checkQuoteError,
   checkQuoteWarnings,
   generateResult,
+  getCachedQuote,
 } from './helpers.js'
-export { fetchQuote } from './quote.js'
+export { MAX_CACHED_QUOTES } from './constants.js'
+export { fetchQuote, readQuote } from './quote.js'
 export type {
   CachedQuote,
+  CheckedResponse,
   ErrorFields,
-  QuoteRequest,
+  KeyedQuote,
   QuoteResult,
+  Quote,
+  QuotesOptions,
+  QuotesReq,
   Route,
-  RoutedQuote,
   RouteResponse,
   SelectedWallet,
   SelectedWallets,

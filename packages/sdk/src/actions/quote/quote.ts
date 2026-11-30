@@ -1,49 +1,57 @@
-import type { QuoteRequest, QuoteResult } from './types.js'
-import type { ClientState, RequestOptions } from '../../types.js'
+import type { QuoteResult, QuotesOptions } from './types.js'
+import type { Cache } from '../../cache/mod.js'
+import type { CacheSchema, ClientState } from '../../types.js'
+import type { Asset, BestRouteRequest } from 'rango-sdk'
 
-import { throwRequestError } from '../../errors/mod.js'
+import { throwRequestError, throwSdkError } from '../../errors/mod.js'
 
 import {
+  cacheQuote,
   checkQuoteError,
   checkQuoteWarnings,
   checkResponse,
   generateResult,
-  toRoutedQuote,
+  getCachedQuote,
+  toKeyedQuote,
 } from './helpers.js'
-import {
-  buildSelectedWalletAddresses,
-  getBlockchainsAndValidateDestination,
-  validateSwapRequest,
-} from './utils.js'
+import { validateSwapRequest } from './utils.js'
 
+// `selectedWallets` is `{}` because the legacy sdk still requires it; balances are checked only by a confirm.
 export async function fetchQuote(
   state: ClientState,
-  request: QuoteRequest,
-  opts: RequestOptions = {},
+  from: Asset,
+  to: Asset,
+  amount: string,
+  options: QuotesOptions = {},
 ): Promise<QuoteResult> {
   const { httpClient, cache } = state
+  const request: BestRouteRequest = {
+    ...options.req,
+    from,
+    to,
+    amount,
+    selectedWallets: {},
+  }
   validateSwapRequest(request)
-  await getBlockchainsAndValidateDestination(
-    httpClient,
-    cache,
-    request.destination,
-    request.to.blockchain,
-    opts.signal,
-  )
-
   return httpClient
-    .getBestRoute(
-      {
-        ...request,
-        selectedWallets: buildSelectedWalletAddresses(request.selectedWallets),
-        checkPrerequisites: request.checkPrerequisites ?? true,
-      },
-      { signal: opts.signal },
-    )
+    .getBestRoute(request, { signal: options.signal })
     .then(checkResponse)
-    .then(toRoutedQuote(request.selectedWallets, request.slippage))
+    .then(toKeyedQuote(request.slippage))
     .then(checkQuoteError)
     .then(checkQuoteWarnings)
+    .then(cacheQuote(cache))
     .then(generateResult)
-    .catch((cause: unknown) => throwRequestError(cause, opts.signal))
+    .catch((cause: unknown) => throwRequestError(cause, options.signal))
+}
+
+export function readQuote(
+  cache: Cache<CacheSchema>,
+  requestId: string,
+): QuoteResult {
+  try {
+    const entry = { ...getCachedQuote(cache, requestId), requestId }
+    return generateResult(checkQuoteWarnings(checkQuoteError(entry)))
+  } catch (cause) {
+    return throwSdkError(cause)
+  }
 }

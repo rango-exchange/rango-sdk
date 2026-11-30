@@ -42,22 +42,26 @@ export type UnknownSlippageMetadata = {
   /**
    * The zero-based index of the first checked swap whose `recommendedSlippage.error` is set.
    * - On a `quotes()` entry, it's an index in the entry's `data.swaps`.
-   * - Thrown by `quote()` or `confirm()`, it's an index in the new response's swaps, which aren't
+   * - Thrown by `quote(requestId)`, it's an index in the cached Quote's swaps.
+   * - Thrown by any other `quote()` or by `confirm()`, it's an index in the new response's swaps, which aren't
    *   returned. After a `confirm()`, they can differ from the cached Quote's swaps.
    */
   swapIndex: number
 }
 
 /**
- * The input field that fails a check, and why. `quote()` and `quotes()` check `to` (`SAME_ASSET` as `from`) and
- * `amount` (`NOT_A_NUMBER` or `NOT_POSITIVE`). `quote()` and `confirm()` check a set `destination`
- * against the blockchain list (`NO_ADDRESS_PATTERNS` or `PATTERN_MISMATCH`). `confirm()` checks `requestId`
- * (`NOT_FOUND` when no cached Quote has it). Every execution method checks `execution` (`MISSING` when the client
- * has no `execution` config). `execute()` checks `requestId` (`NOT_FOUND` when no confirmed Route kept by `confirm()` and no stored Execution
- * has it), and, for a new Execution, `options` (`MISSING`).
+ * The input field that fails a check, and why:
+ * - `quote()` and `quotes()`: `to` (`SAME_ASSET` as `from`) and `amount` (`NOT_A_NUMBER` or `NOT_POSITIVE`).
+ * - `quote(requestId)` and `confirm()`: `requestId` (`NOT_FOUND`: no cached Quote has it).
+ * - `quotes(routeId)`: `routeId` (`NOT_FOUND`: it isn't cached, or none of its Quotes are).
+ * - `confirm()`: a set `destination`, against the blockchain list (`NO_ADDRESS_PATTERNS` or `PATTERN_MISMATCH`).
+ * - Every execution method: `execution` (`MISSING`: the client has no `execution` config).
+ * - `execute()`: `requestId` (`NOT_FOUND`: no confirmed Route or stored Execution has it) and, for a new Execution,
+ *   `options` (`MISSING`).
  */
 export type InvalidInputMetadata =
   | { field: 'requestId'; reason: 'NOT_FOUND' }
+  | { field: 'routeId'; reason: 'NOT_FOUND' }
   | { field: 'to'; reason: 'SAME_ASSET' }
   | { field: 'amount'; reason: 'NOT_A_NUMBER' | 'NOT_POSITIVE' }
   | { field: 'destination'; reason: 'NO_ADDRESS_PATTERNS' | 'PATTERN_MISMATCH' }

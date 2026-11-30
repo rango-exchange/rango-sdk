@@ -6,7 +6,13 @@
  * 4. Document it in the README's Warnings table, and how its figures are computed as JSDoc on its metadata type here.
  */
 
-import type { Amount, Asset, WalletRequiredAssets } from 'rango-sdk'
+import type {
+  Amount,
+  Asset,
+  RoutingResultType,
+  SwapResult,
+  WalletRequiredAssets,
+} from 'rango-sdk'
 
 /**
  * The `warningLevel` of `HIGH_VALUE_LOSS`, from the unrounded price impact: `high` at or below `-10`, otherwise `low`
@@ -53,7 +59,7 @@ export type RecommendedSlippage = {
 /**
  * The requested slippage is below the highest slippage any swap recommends.
  *
- * Skipped when there is no slippage (on `confirm()`, the slippage is the Quote's). Slippages are read with
+ * Skipped when there is no slippage (`confirm()` uses the slippage the Quote was fetched with). Slippages are read with
  * `parseFloat`. A swap the server flags as having no computed slippage gets the
  * `UNKNOWN_SLIPPAGE` error, and this warning can still be raised for that route, so a `quotes()` entry can carry both.
  */
@@ -67,7 +73,7 @@ export type InsufficientSlippageWarningMetadata = {
 /**
  * The requested slippage is above 5 (%) and higher than the minimum any swap requires.
  *
- * Skipped when there is no slippage (on `confirm()`, the slippage is the Quote's), and when
+ * Skipped when there is no slippage (`confirm()` uses the slippage the Quote was fetched with), and when
  * `INSUFFICIENT_SLIPPAGE` is raised.
  */
 export type HighSlippageWarningMetadata = {
@@ -92,10 +98,8 @@ export type LongDurationWarningMetadata = {
 }
 
 /**
- * A wallet doesn't hold enough of an asset: one warning per asset that is short.
- *
- * It comes from the server's balance check (every `ok: false` entry of `validationStatus`, in the server's order),
- * so only `confirm()` and a `quote()` without `checkPrerequisites: false` return it.
+ * A wallet doesn't hold enough of an asset; only a confirm checks balances.
+ * One warning per asset that is short, in the server's order.
  */
 export type InsufficientBalanceWarningMetadata = {
   blockchain: string
@@ -109,17 +113,27 @@ export type InsufficientBalanceWarningMetadata = {
 }
 
 /**
- * The confirmed output is worth much less than the cached Quote's output.
- * Only `confirm()` returns it.
+ * The confirmed output is worth much less than the output of the Quote's original data, the first fetch's.
  *
- * Raised when `percentageChange` is at or below `-1` with a Quote input of at least 1000 USD, or at or below `-2` with
- * at least 500. The input value is the Quote's. Skipped when a USD value can't be computed, and when the Quote's output is worth 0 USD.
+ * Raised when `percentageChange` is at or below `-1` with an original input of at least 1000 USD, or at or below `-2`
+ * with at least 500. The input value is the original data's. Skipped when a USD value can't be computed, and when the
+ * original output is worth 0 USD. A second confirm is still measured against the first fetch, not the first confirm.
  */
 export type ExcessiveOutputAmountChangeWarningMetadata = {
-  /** The confirmed output's USD value minus the Quote's, unrounded. */
+  /** The confirmed output's USD value minus the original data's, unrounded. */
   usdValueChange: number
-  /** `usdValueChange` as a percentage of the Quote's output USD value, such as `-2.5`, unrounded. */
+  /** `usdValueChange` as a percentage of the original output's USD value, such as `-2.5`, unrounded. */
   percentageChange: number
+}
+
+/** Marks a confirmed Quote; always its last Warning. */
+export type QuoteConfirmedWarningMetadata = {
+  /** The Quote as first fetched, kept by every later confirm. */
+  originalData: {
+    requestAmount: string
+    resultType: RoutingResultType
+    swaps: SwapResult[]
+  }
 }
 
 export type SdkWarningMetadata = {
@@ -136,4 +150,5 @@ export type SdkWarningMetadata = {
   LONG_DURATION: LongDurationWarningMetadata
   INSUFFICIENT_BALANCE: InsufficientBalanceWarningMetadata
   EXCESSIVE_OUTPUT_AMOUNT_CHANGE: ExcessiveOutputAmountChangeWarningMetadata
+  QUOTE_CONFIRMED: QuoteConfirmedWarningMetadata
 }
