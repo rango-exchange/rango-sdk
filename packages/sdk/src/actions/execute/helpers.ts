@@ -5,7 +5,7 @@ import type {
   ExecutionRecord,
 } from './types.js'
 import type { ClientState } from '../../types.js'
-import type { ConfirmResult } from '../confirm/mod.js'
+import type { Route } from '../quote/mod.js'
 
 import { SdkError, throwSdkError } from '../../errors/mod.js'
 
@@ -13,13 +13,13 @@ import { QUEUE_NAME } from './queue/mod.js'
 
 // Cloned, so a later change to the route or the options never reaches the stored record.
 export function buildInitialExecutionRecord(
-  confirmedRoute: ConfirmResult,
+  confirmedRoute: Route,
   options: ExecutionOptions,
 ): ExecutionRecord {
   const storedOptions = structuredClone(options)
   storedOptions.swapMode ??= 'swap'
   return {
-    data: structuredClone(confirmedRoute.data),
+    data: structuredClone(confirmedRoute),
     options: storedOptions,
     transactions: {},
     finishedSwapSteps: 0,
@@ -71,7 +71,7 @@ export async function createExecution(
     })
     .catch((cause: unknown) => throwSdkError(cause))
 
-  // A new map, so a slot the app read earlier keeps the entry.
+  // A new map: a stored slot is never changed in place.
   const confirmedWithoutThisRequest = new Map(state.cache.get('confirmed'))
   confirmedWithoutThisRequest.delete(requestId)
   state.cache.set('confirmed', confirmedWithoutThisRequest)

@@ -97,6 +97,26 @@ describe('client', () => {
   })
 })
 
+describe('error exports', () => {
+  test('exports the error types', () => {
+    expectTypeOf<Sdk.AnySdkError>().toEqualTypeOf<
+      { [T in Sdk.SdkErrorType]: Sdk.SdkError<T> }[Sdk.SdkErrorType]
+    >()
+    expectTypeOf<Sdk.HttpErrorType>().toEqualTypeOf<
+      | 'BAD_REQUEST'
+      | 'UNAUTHORIZED'
+      | 'FORBIDDEN'
+      | 'NOT_FOUND'
+      | 'TOO_MANY_REQUESTS'
+      | 'SERVER_ERROR'
+      | 'REQUEST_FAILED'
+    >()
+    expectTypeOf<Sdk.UnknownSlippageMetadata>().toEqualTypeOf<{
+      swapIndex: number
+    }>()
+  })
+})
+
 describe('warning exports', () => {
   test('exports the warning types', () => {
     expectTypeOf<Sdk.SdkWarningType>().toEqualTypeOf<
@@ -111,6 +131,7 @@ describe('warning exports', () => {
       LONG_DURATION: Sdk.LongDurationWarningMetadata
       INSUFFICIENT_BALANCE: Sdk.InsufficientBalanceWarningMetadata
       EXCESSIVE_OUTPUT_AMOUNT_CHANGE: Sdk.ExcessiveOutputAmountChangeWarningMetadata
+      QUOTE_CONFIRMED: Sdk.QuoteConfirmedWarningMetadata
     }>()
     expectTypeOf<
       Sdk.HighValueLossWarningMetadata['warningLevel']

@@ -1,15 +1,20 @@
-import type { QuotesOptions, QuotesResult } from './types.js'
-import type { ClientState } from '../../types.js'
+import type { QuotesResult } from './types.js'
+import type { Cache } from '../../cache/mod.js'
+import type { CacheSchema, ClientState } from '../../types.js'
+import type { QuotesOptions } from '../quote/mod.js'
 import type { Asset, MultiRouteRequest } from 'rango-sdk'
 
-import { throwRequestError } from '../../errors/mod.js'
+import { throwRequestError, throwSdkError } from '../../errors/mod.js'
 import { validateSwapRequest } from '../quote/mod.js'
 
 import {
-  cacheAndReturnResult,
-  checkErrors,
-  checkWarnings,
+  cacheQuotes,
+  checkQuotesError,
+  checkQuotesWarnings,
+  checkResponse,
   generateResult,
+  getCachedRouteEntry,
+  toRouteEntry,
 } from './helpers.js'
 
 export async function fetchQuotes(
@@ -24,9 +29,26 @@ export async function fetchQuotes(
   validateSwapRequest(request)
   return httpClient
     .getAllRoutes(request, { signal: options.signal })
-    .then(checkErrors)
-    .then(checkWarnings(request.slippage))
-    .then(generateResult(request.slippage))
-    .then(cacheAndReturnResult(cache))
+    .then(checkResponse)
+    .then(toRouteEntry(request.slippage))
+    .then(checkQuotesError)
+    .then(checkQuotesWarnings)
+    .then(cacheQuotes(cache))
+    .then(generateResult)
     .catch((cause: unknown) => throwRequestError(cause, options.signal))
+}
+
+export function readQuotes(
+  cache: Cache<CacheSchema>,
+  routeId: string,
+): QuotesResult {
+  try {
+    return generateResult(
+      checkQuotesWarnings(
+        checkQuotesError(getCachedRouteEntry(cache, routeId)),
+      ),
+    )
+  } catch (cause) {
+    return throwSdkError(cause)
+  }
 }

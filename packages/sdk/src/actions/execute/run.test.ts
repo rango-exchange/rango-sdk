@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 
 import {
   BSC_ASSET,
+  buildExpectedRoute,
   cacheQuote,
   confirmQuote,
   confirmResponse,
@@ -183,7 +184,8 @@ describe('execute() runs an EVM Route', () => {
 
   test('execute() resolves once the Execution is stored and its first task has started', async () => {
     const { client } = await createExecutionClient()
-    const { data: route } = await confirmQuote(client)
+    await confirmQuote(client)
+    const route = buildExpectedRoute()
     httpClient.createTransaction.mockReset()
     httpClient.createTransaction.mockReturnValue(new Promise(() => undefined))
 
@@ -211,11 +213,12 @@ describe('execute() runs an EVM Route', () => {
 
   test('/tx/create gets the given slippage and validations with approve false, and no infiniteApprove when none was given', async () => {
     const { client } = await createExecutionClient()
-    const { data: route } = await confirmQuote(client)
+    await confirmQuote(client)
 
     await client.execute('request-1', EXECUTION_OPTIONS)
 
-    expect(route.slippage).toBe('1.5')
+    const view = await client.history.get('request-1')
+    expect(view?._storage.data.slippage).toBe('1.5')
     expect(httpClient.createTransaction).toHaveBeenCalledTimes(1)
     const [request] = httpClient.createTransaction.mock.calls[0] ?? []
     expect(request).toEqual({
@@ -228,6 +231,31 @@ describe('execute() runs an EVM Route', () => {
     expect(JSON.parse(JSON.stringify(request?.userSettings))).toStrictEqual({
       slippage: '1',
     })
+  })
+
+  test("the stored Route keeps the cached Quote's slippage after a second confirm", async () => {
+    const { client } = await createExecutionClient()
+    await confirmQuote(client)
+    httpClient.confirmRoute.mockResolvedValueOnce(confirmResponse('request-1'))
+    await client.confirm('request-1', SELECTED_WALLETS)
+
+    await client.execute('request-1', EXECUTION_OPTIONS)
+
+    const view = await client.history.get('request-1')
+    expect(view?._storage.data.slippage).toBe('1.5')
+  })
+
+  test('the stored Route has no slippage key when the Quote was cached without a slippage', async () => {
+    const { client } = await createExecutionClient()
+    httpClient.confirmRoute.mockResolvedValueOnce(confirmResponse('request-1'))
+    await cacheQuote(client, {}, null)
+    await client.confirm('request-1', SELECTED_WALLETS)
+
+    await client.execute('request-1', EXECUTION_OPTIONS)
+
+    const view = await client.history.get('request-1')
+    expect(view?._storage.data.requestId).toBe('request-1')
+    expect(view?._storage.data).not.toHaveProperty('slippage')
   })
 
   test('/tx/create gets the validations as given after an INSUFFICIENT_BALANCE warning', async () => {
@@ -259,7 +287,9 @@ describe('execute() runs an EVM Route', () => {
       ),
     )
     await cacheQuote(client)
-    const { warnings } = await client.confirm('request-1', SELECTED_WALLETS)
+    const {
+      metadata: { warnings },
+    } = await client.confirm('request-1', SELECTED_WALLETS)
 
     await client.execute('request-1', EXECUTION_OPTIONS)
 
@@ -358,10 +388,10 @@ describe('execute() runs an EVM Route', () => {
     },
   )
 
-  test('changing the confirmed Route before execute() changes nothing that runs', async () => {
+  test('changing the confirmed Quote before execute() changes nothing that runs', async () => {
     const { client, wallet } = await createExecutionClient()
     const confirmed = await confirmQuote(client)
-    confirmed.data.selectedWallets.ETH.address = '0xchanged'
+    confirmed.metadata.requestId = 'changed'
     confirmed.data.requestAmount = '99'
 
     await client.execute('request-1', EXECUTION_OPTIONS)
@@ -388,6 +418,16 @@ describe('execute() runs an EVM Route', () => {
 
     const view = await client.history.get('request-1')
     expect(view?._storage.data.result.swaps[0]?.swapperId).toBe('Newest')
+  })
+
+  test('after execute(), quote(requestId) still returns the confirmed Quote', async () => {
+    const { client } = await createExecutionClient()
+    const confirmed = await confirmQuote(client)
+
+    await client.execute('request-1', EXECUTION_OPTIONS)
+    await settle()
+
+    expect(client.quote('request-1')).toStrictEqual(confirmed)
   })
 
   test('after execute(), confirming the Quote again changes nothing stored and execute() runs nothing new', async () => {

@@ -1,15 +1,16 @@
-import type { Asset, SimulationResult, SwapResult } from 'rango-sdk'
+import type { CachedQuote } from './types.js'
+import type { Asset, SwapResult } from 'rango-sdk'
 
 import { RoutingResultType } from 'rango-sdk'
 import { describe, expect, test } from 'vitest'
 
 import { SdkError } from '../../errors/mod.js'
 
+import { checkQuoteError } from './helpers.js'
 import {
   getMinRequiredSlippage,
   isSameAsset,
   parseDecimal,
-  validateRoute,
   validateSwaps,
 } from './utils.js'
 
@@ -49,8 +50,20 @@ function swap(overrides: Partial<SwapResult> = {}): SwapResult {
   }
 }
 
-function result(swaps: SwapResult[]): SimulationResult {
-  return { outputAmount: '3000', resultType: RoutingResultType.OK, swaps }
+function entry(swaps: SwapResult[]): CachedQuote {
+  return {
+    data: {
+      requestAmount: '1',
+      resultType: RoutingResultType.OK,
+      swaps,
+    },
+    metadata: {
+      traceId: null,
+      to: USDC,
+      slippage: undefined,
+      validationStatus: [],
+    },
+  }
 }
 
 function thrownBy(check: () => void): unknown {
@@ -155,63 +168,29 @@ describe('getMinRequiredSlippage', () => {
   })
 })
 
-describe('validateRoute', () => {
-  test('throws NO_RESULT with the first diagnosis message for a null result', () => {
-    const error = thrownBy(() =>
-      validateRoute({
-        result: null,
-        diagnosisMessages: ['Amount too small', 'Other'],
-      }),
-    )
+describe('checkQuoteError', () => {
+  test('throws NO_RESULT with no diagnosis message for an entry with no swaps', () => {
+    const error = thrownBy(() => checkQuoteError(entry([])))
 
     expect(error).toBeInstanceOf(SdkError)
-    expect(error).toMatchObject({
-      type: 'NO_RESULT',
-      metadata: { diagnosisMessage: 'Amount too small' },
-    })
+    expect(error).toMatchObject({ type: 'NO_RESULT', metadata: {} })
   })
 
-  test('throws NO_RESULT without a diagnosis message when none was given', () => {
-    const error = thrownBy(() =>
-      validateRoute({ result: null, diagnosisMessages: [] }),
-    )
+  test('throws an SdkError without a cause, because the entry is not an error', () => {
+    const error = thrownBy(() => checkQuoteError(entry([])))
 
-    expect(error).toHaveProperty('type', 'NO_RESULT')
-    expect(error).toHaveProperty('metadata', {})
-  })
-
-  test('throws NO_RESULT for a result with no swaps', () => {
-    expect(
-      thrownBy(() =>
-        validateRoute({
-          result: result([]),
-          diagnosisMessages: ['No liquidity'],
-        }),
-      ),
-    ).toMatchObject({
-      type: 'NO_RESULT',
-      metadata: { diagnosisMessage: 'No liquidity' },
-    })
-  })
-
-  test('throws an SdkError without a cause, because the route is not an error', () => {
-    const error = thrownBy(() => validateRoute({ result: null }))
-
-    expect(error).toBeInstanceOf(SdkError)
     expect(error).toHaveProperty('name', 'SdkError')
     expect(error).not.toHaveProperty('cause')
   })
 
-  test('does not throw for a usable result', () => {
-    expect(() => validateRoute({ result: result([swap()]) })).not.toThrow()
+  test('does not throw for a usable entry', () => {
+    expect(() => checkQuoteError(entry([swap()]))).not.toThrow()
   })
 
-  test('applies the swap checks to a result with swaps', () => {
+  test('applies the swap checks to an entry with swaps', () => {
     const tooSmall = swap({ fromAmount: '0.5', fromAmountMinValue: '1' })
 
-    expect(
-      thrownBy(() => validateRoute({ result: result([tooSmall]) })),
-    ).toMatchObject({
+    expect(thrownBy(() => checkQuoteError(entry([tooSmall])))).toMatchObject({
       type: 'BRIDGE_LIMIT',
       metadata: { swap: tooSmall, limit: 'MIN', limitValue: '1' },
     })
@@ -372,7 +351,7 @@ describe('validateSwaps: amount limits', () => {
 })
 
 describe('validateSwaps: slippage', () => {
-  test('throws UNKNOWN_SLIPPAGE for a flagged swap, with no metadata', () => {
+  test('throws UNKNOWN_SLIPPAGE for a flagged swap, with its index', () => {
     const swaps = [
       swap({ recommendedSlippage: { error: false, slippage: '5' } }),
       swap({ recommendedSlippage: { error: true, slippage: '3' } }),
@@ -386,7 +365,19 @@ describe('validateSwaps: slippage', () => {
       message: "Rango failed to compute a swap's slippage.",
     })
     expect(error).not.toHaveProperty('cause')
-    expect(error).not.toHaveProperty('metadata')
+    expect(error).toHaveProperty('metadata', { swapIndex: 1 })
+  })
+
+  test('reports the index of the first flagged swap', () => {
+    const swaps = [
+      swap(),
+      swap({ recommendedSlippage: { error: true, slippage: '3' } }),
+      swap({ recommendedSlippage: { error: true, slippage: '4' } }),
+    ]
+
+    expect(thrownBy(() => validateSwaps(swaps))).toHaveProperty('metadata', {
+      swapIndex: 1,
+    })
   })
 
   test('does not throw for recommendations without the error flag', () => {

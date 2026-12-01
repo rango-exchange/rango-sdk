@@ -1,5 +1,6 @@
 import type {
   ErrorFields,
+  Quote,
   Route,
   RouteResponse,
   SelectedWallets,
@@ -23,6 +24,33 @@ import {
   SdkError,
   throwRequestError,
 } from '../../errors/mod.js'
+
+export function checkRoutingResult<T>(
+  response: { error?: string | null; diagnosisMessages?: string[] | null },
+  result: T | null | undefined,
+): T {
+  if (response.error) {
+    throw new SdkError('REQUEST_FAILED', response.error, { cause: response })
+  }
+  if (result === null || result === undefined) {
+    const diagnosisMessage = response.diagnosisMessages?.[0]
+    throw new SdkError('NO_RESULT', NO_RESULT_MESSAGE, {
+      metadata: diagnosisMessage === undefined ? {} : { diagnosisMessage },
+    })
+  }
+  return result
+}
+
+export function toQuote(
+  requestAmount: string,
+  result: Pick<Quote, 'resultType' | 'swaps'>,
+): Quote {
+  return {
+    requestAmount,
+    resultType: result.resultType,
+    swaps: result.swaps,
+  }
+}
 
 // Compares by blockchain, symbol and address; a missing and a null address are equal.
 export function isSameAsset(a: Asset, b: Asset): boolean {
@@ -150,25 +178,6 @@ export function getMinRequiredSlippage(swaps: SwapResult[]): string | null {
   )
 }
 
-type RouteFields = {
-  result: SimulationResult | null
-  diagnosisMessages?: string[] | null
-}
-
-// Checks a route response: NO_RESULT for no result or no swaps, then the swap checks.
-export function validateRoute<T extends RouteFields>(
-  route: T,
-): asserts route is T & { result: SimulationResult } {
-  const { result, diagnosisMessages } = route
-  if (!result || result.swaps.length === 0) {
-    const diagnosisMessage = diagnosisMessages?.[0]
-    throw new SdkError('NO_RESULT', NO_RESULT_MESSAGE, {
-      metadata: diagnosisMessage === undefined ? {} : { diagnosisMessage },
-    })
-  }
-  validateSwaps(result.swaps)
-}
-
 export function validateSwaps(swaps: SwapResult[]): void {
   for (const swap of swaps) {
     const brokenLimit = getBrokenLimit(swap)
@@ -180,17 +189,19 @@ export function validateSwaps(swaps: SwapResult[]): void {
       )
     }
   }
-  if (checkSlippageErrors(swaps)) {
+  const swapIndex = findSlippageError(swaps)
+  if (swapIndex !== -1) {
     throw new SdkError(
       'UNKNOWN_SLIPPAGE',
       "Rango failed to compute a swap's slippage.",
+      { metadata: { swapIndex } },
     )
   }
 }
 
-// Whether the server flags a swap as having no computed slippage.
-function checkSlippageErrors(swaps: SwapResult[]): boolean {
-  return swaps.some((swap) => swap.recommendedSlippage?.error)
+// The index of the first swap the server flags as having no computed slippage, or -1.
+function findSlippageError(swaps: SwapResult[]): number {
+  return swaps.findIndex((swap) => swap.recommendedSlippage?.error)
 }
 
 type BrokenLimit = Omit<BridgeLimitMetadata, 'swap'>

@@ -1,25 +1,30 @@
-import type { ConfirmOptions, ConfirmResult } from './types.js'
+import type { ConfirmOptions } from './types.js'
 import type { ClientState } from '../../types.js'
-import type { SelectedWallets } from '../quote/mod.js'
+import type { QuoteResult, SelectedWallets } from '../quote/mod.js'
 
 import { throwRequestError } from '../../errors/mod.js'
-import { getBlockchainsAndValidateDestination } from '../quote/mod.js'
+import {
+  checkQuoteError,
+  checkQuoteWarnings,
+  generateResult,
+  getBlockchainsAndValidateDestination,
+  getCachedQuote,
+} from '../quote/mod.js'
 
 import {
   buildConfirmRouteRequest,
-  checkErrors,
-  checkWarnings,
-  generateResult,
-  getCachedQuote,
-  keepAndReturnResult,
+  cacheConfirmedQuote,
+  checkResponse,
+  toConfirmedQuote,
 } from './helpers.js'
 
+// The cached Quote isn't checked first, so one that failed its checks can still be confirmed.
 export async function confirmQuote(
   state: ClientState,
   requestId: string,
   selectedWallets: SelectedWallets,
   options: ConfirmOptions = {},
-): Promise<ConfirmResult> {
+): Promise<QuoteResult> {
   const { httpClient, cache } = state
   const quote = getCachedQuote(cache, requestId)
   const destination = options.req?.destination
@@ -27,18 +32,20 @@ export async function confirmQuote(
     httpClient,
     cache,
     destination,
-    quote.to.blockchain,
+    quote.metadata.to.blockchain,
     options.signal,
   )
 
   return httpClient
     .confirmRoute(
-      buildConfirmRouteRequest(quote, selectedWallets, destination),
+      buildConfirmRouteRequest(requestId, selectedWallets, destination),
       { signal: options.signal },
     )
-    .then(checkErrors)
-    .then(checkWarnings(quote))
-    .then(generateResult(selectedWallets, quote.slippage))
-    .then(keepAndReturnResult(cache))
+    .then(checkResponse)
+    .then(toConfirmedQuote(requestId, quote, selectedWallets))
+    .then(checkQuoteError)
+    .then(checkQuoteWarnings)
+    .then(cacheConfirmedQuote(cache))
+    .then(generateResult)
     .catch((cause: unknown) => throwRequestError(cause, options.signal))
 }

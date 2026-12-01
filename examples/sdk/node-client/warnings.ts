@@ -1,8 +1,13 @@
-import type { SdkWarning } from '@rango-dev/sdk'
+import type { Quote, SdkWarning } from '@rango-dev/sdk'
 
 const SECONDS_PER_MINUTE = 60
 
-export function describeWarning(warning: SdkWarning): string {
+function describeAmounts(quote: Pick<Quote, 'requestAmount' | 'swaps'>) {
+  return `${quote.requestAmount} in, ${quote.swaps.at(-1)?.toAmount ?? 'unknown'} out`
+}
+
+// Pass the Quote to compare it with QUOTE_CONFIRMED's original data.
+export function describeWarning(warning: SdkWarning, quote?: Quote): string {
   switch (warning.type) {
     case 'HIGH_VALUE_LOSS': {
       const {
@@ -19,7 +24,7 @@ export function describeWarning(warning: SdkWarning): string {
     case 'INSUFFICIENT_SLIPPAGE':
       return `Slippage is below what a swap recommends. Use at least ${warning.metadata.minRequiredSlippage}%.`
     case 'EXCESSIVE_OUTPUT_AMOUNT_CHANGE':
-      return `The output changed by ${warning.metadata.percentageChange.toFixed(2)}% ($${warning.metadata.usdValueChange.toFixed(2)}) since the quote.`
+      return `The output changed by ${warning.metadata.percentageChange.toFixed(2)}% ($${warning.metadata.usdValueChange.toFixed(2)}) since the first fetch.`
     case 'HIGH_SLIPPAGE':
       return `Slippage of ${warning.metadata.slippage}% is higher than needed.`
     case 'HIGH_FEE':
@@ -30,11 +35,21 @@ export function describeWarning(warning: SdkWarning): string {
       const { asset, blockchain, required, current, reason } = warning.metadata
       return `Not enough ${asset.symbol} on ${blockchain} (${reason}): needs ${required.amount}, has ${current.amount} (decimals: ${required.decimals}).`
     }
+    case 'QUOTE_CONFIRMED': {
+      const before = describeAmounts(warning.metadata.originalData)
+      return quote
+        ? `Confirmed. Before: ${before}. After: ${describeAmounts(quote)}.`
+        : `Confirmed. First fetched as ${before}.`
+    }
   }
 }
 
-export function printWarnings(warnings: SdkWarning[], indent = '  ') {
+export function printWarnings(
+  warnings: SdkWarning[],
+  quote?: Quote,
+  indent = '  ',
+) {
   for (const warning of warnings) {
-    console.log(`${indent}Warning: ${describeWarning(warning)}`)
+    console.log(`${indent}Warning: ${describeWarning(warning, quote)}`)
   }
 }

@@ -27,6 +27,8 @@ export const WARNING_MESSAGES: Record<SdkWarningType, string> = {
   INSUFFICIENT_BALANCE: "A wallet doesn't hold enough of an asset.",
   EXCESSIVE_OUTPUT_AMOUNT_CHANGE:
     'The confirmed output is worth much less than the quoted output.',
+  QUOTE_CONFIRMED:
+    'The Quote was confirmed; its original data is from the first fetch.',
 }
 
 export function createWarning<T extends SdkWarningType>(

@@ -1,38 +1,49 @@
-import type { QuotesData } from '@rango-dev/sdk'
+import type { QuotesResult, SelectedWallets } from '@rango-dev/sdk'
 
 import { SdkError } from '@rango-dev/sdk'
 
 import { describeInvalidInput } from './invalid-input.js'
-import { selectedWallets } from './quote.js'
 import { client } from './rango.js'
 import { printWarnings } from './warnings.js'
 
 const TIMEOUT_MS = 30_000
 
-export async function confirmFirstQuote(quotes: QuotesData) {
+// Set these to wallets you own; the server checks their balances.
+const selectedWallets: SelectedWallets = {
+  BSC: {
+    address: '0x0000000000000000000000000000000000000001',
+    walletId: 'metamask',
+  },
+  AVAX_CCHAIN: {
+    address: '0x0000000000000000000000000000000000000001',
+    walletId: 'metamask',
+  },
+}
+
+export async function confirmFirstQuote(quotes: QuotesResult) {
   // confirm() doesn't check a Quote's error, so don't offer a Quote whose entry has one.
-  const entry = quotes.quotes.find((candidate) => !candidate.error)
+  const entry = quotes.data.find((candidate) => !candidate.metadata.error)
   if (!entry) {
     console.log('No Quote can be confirmed.')
     return
   }
-  const quote = entry.data
 
   try {
-    // confirm() reads the Quote by its request ID from the Quotes the client's last 10 successful quotes() cached.
-    const { data: route, warnings } = await client.confirm(
-      quote.requestId,
-      selectedWallets,
-      { signal: AbortSignal.timeout(TIMEOUT_MS) },
-    )
+    // The confirmed Quote replaces the cached one.
+    const {
+      data: quote,
+      metadata: { requestId, warnings },
+    } = await client.confirm(entry.metadata.requestId, selectedWallets, {
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    })
 
+    const fromSymbol = quote.swaps[0]?.from.symbol ?? 'unknown'
+    const toSymbol = quote.swaps.at(-1)?.to.symbol ?? 'unknown'
+    const output = quote.swaps.at(-1)?.toAmount ?? 'unknown'
     console.log(
-      `Confirmed route: ${route.requestAmount} ${route.from.symbol} -> ${route.result.outputAmount} ${route.to.symbol} (quoted ${quote.outputAmount}, slippage: ${route.slippage ?? 'none'})`,
+      `Confirmed Quote ${requestId}: ${quote.requestAmount} ${fromSymbol} -> ${output} ${toSymbol}`,
     )
-    console.log(
-      `Confirmed for wallets: ${JSON.stringify(route.selectedWallets)}`,
-    )
-    printWarnings(warnings)
+    printWarnings(warnings, quote)
   } catch (error) {
     if (!(error instanceof SdkError)) {
       throw error

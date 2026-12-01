@@ -1,9 +1,2 @@
-export { fetchQuotes } from './quotes.js'
-export type {
-  Quote,
-  QuoteEntry,
-  QuotesData,
-  QuotesOptions,
-  QuotesReq,
-  QuotesResult,
-} from './types.js'
+export { fetchQuotes, readQuotes } from './quotes.js'
+export type { QuoteEntry, QuotesResult, RouteMetadata } from './types.js'

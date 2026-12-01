@@ -1,46 +1,55 @@
-import type { SdkError } from '../../errors/mod.js'
+import type { AnySdkError } from '../../errors/mod.js'
+import type { Result } from '../../types.js'
 import type { SdkWarning } from '../../warnings/mod.js'
-import type { ErrorFields } from '../quote/mod.js'
-import type {
-  Asset,
-  MultiRouteRequest,
-  MultiRouteResponse,
+import type { CachedQuote, Quote } from '../quote/mod.js'
+import type { MultiRouteSimulationResult } from 'rango-sdk'
+
+/**
+ * One entry of a `quotes()` result.
+ *
+ * @see https://github.com/rango-exchange/rango-sdk/blob/main/packages/sdk/README.md#quotes
+ */
+export type QuoteEntry = Result<
+  Quote,
+  {
+    requestId: string
+    warnings: SdkWarning[]
+    error?: AnySdkError
+    scores: MultiRouteSimulationResult['scores']
+    tags: MultiRouteSimulationResult['tags']
+  }
+>
+
+/**
+ * What `quotes()` returns.
+ *
+ * @see https://github.com/rango-exchange/rango-sdk/blob/main/packages/sdk/README.md#quotes
+ */
+export type QuotesResult = Result<
+  QuoteEntry[],
+  { traceId: number | null; routeId: string }
+>
+
+export type CachedEntry = Pick<
   MultiRouteSimulationResult,
-} from 'rango-sdk'
+  'requestId' | 'scores' | 'tags'
+>
 
-// `from`, `to` and `amount` are `quotes()` arguments, so they can't be given twice.
-export type QuotesReq = Omit<MultiRouteRequest, 'from' | 'to' | 'amount'>
-
-export type QuotesOptions = {
-  req?: QuotesReq
-  signal?: AbortSignal
+export type RouteMetadata = {
+  traceId: number | null
+  entries: CachedEntry[]
 }
 
-export type Quote = MultiRouteSimulationResult & {
-  requestAmount: string
-  to: Asset
-  slippage?: string
+export type RouteEntry = {
+  routeId: string
+  metadata: RouteMetadata
+  quotes: ReadonlyMap<string, CachedQuote>
 }
 
-export type QuoteEntry = {
-  data: Quote
-  warnings: SdkWarning[]
-  error?: SdkError
+export type CheckedRouteEntry = RouteEntry & {
+  errors: ReadonlyMap<string, AnySdkError>
 }
 
-export type QuotesData = Omit<MultiRouteResponse, ErrorFields | 'results'> & {
-  quotes: QuoteEntry[]
+export type WarnedRouteEntry = CheckedRouteEntry & {
+  warnings: ReadonlyMap<string, SdkWarning[]>
 }
-
-export type QuotesResult = {
-  data: QuotesData
-  _response: MultiRouteResponse
-}
-
-// One slot per server result, in the server's order.
-export type CheckedResponse = {
-  response: MultiRouteResponse
-  errors: (SdkError | undefined)[]
-}
-
-export type WarnedResponse = CheckedResponse & { warnings: SdkWarning[][] }
