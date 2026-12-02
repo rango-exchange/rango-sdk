@@ -14,11 +14,7 @@ import {
   ProviderBuilder,
 } from '@hub3js/core'
 import { IDBFactory } from 'fake-indexeddb'
-import {
-  DefaultSignerFactory,
-  SignerErrorCode,
-  TransactionType,
-} from 'rango-types'
+import { DefaultSignerFactory, TransactionType } from 'rango-types'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import { RippledError } from 'xrpl'
 
@@ -30,6 +26,7 @@ import {
   evmBlockchains,
   EXECUTION_OPTIONS,
   expectPrerequisiteFailed,
+  expectWalletPortError,
   historyOf,
   httpClient,
   resetHttpClient,
@@ -282,6 +279,19 @@ function txRead(hash: string): unknown[][] {
   ]
 }
 
+// Each method that reads the hub3 provider, called with a valid request.
+const providerReadingCalls: [
+  string,
+  (adapter: Sdk.XrplWallet) => Promise<unknown>,
+][] = [
+  ['getAccount', async (adapter) => adapter.getAccount()],
+  ['signAndSend', async (adapter) => adapter.signAndSend({ tx: xrplTx() })],
+  [
+    'getTrustline',
+    async (adapter) => adapter.getTrustline({ prerequisite: xrplTrustline() }),
+  ],
+]
+
 let factory = new IDBFactory()
 
 describe('hub3XrplAdapter', () => {
@@ -357,7 +367,7 @@ describe('hub3XrplAdapter', () => {
     ])
   })
 
-  test('hub3’s user-rejected error, thrown by the signer, fails the Execution USER_REJECT and reports it', async () => {
+  test('hub3’s user-rejected error, thrown by the signer, fails the Execution USER_REJECT and reports it, with hub3’s message as the detail', async () => {
     const error = new Hub3Error(
       'PROVIDER_USER_REJECTED_REQUEST',
       'The wallet said no.',
@@ -372,17 +382,17 @@ describe('hub3XrplAdapter', () => {
     expect(view?._storage.failure).toEqual({
       reasonCode: 'USER_REJECT',
       message: 'User rejected the transaction',
-      detail: 'User rejected the transaction',
+      detail: 'The wallet said no.',
     })
     expect(httpClient.reportFailure).toHaveBeenCalledWith(
       expect.objectContaining({
         eventType: 'USER_REJECT',
-        reason: 'User rejected the transaction',
+        reason: 'The wallet said no.',
       }),
     )
   })
 
-  test('a sign while the provider has no connected account rejects as a SignerError UNEXPECTED_BEHAVIOUR, without asking the signer', async () => {
+  test('a sign while the provider has no connected account rejects as a WalletPortError UNEXPECTED, without asking the signer', async () => {
     const { signer, signAndSendTx } = buildSigner()
     const adapter = hub3XrplAdapter(
       buildProvider(
@@ -394,8 +404,9 @@ describe('hub3XrplAdapter', () => {
       .signAndSend({ tx: xrplTx() })
       .catch((error: unknown) => error)
 
-    expect(rejection).toMatchObject({
-      code: SignerErrorCode.UNEXPECTED_BEHAVIOUR,
+    expectWalletPortError(rejection, {
+      type: 'UNEXPECTED',
+      message: 'Unexpected error',
     })
     expect(signAndSendTx).not.toHaveBeenCalled()
   })
@@ -615,19 +626,26 @@ describe('hub3XrplAdapter', () => {
         new RippledError('Invalid hash.', { error: 'notImpl' }),
       ],
       ['a non-node error', new Error('The socket closed.')],
-    ])('rejects with %s as it is, and still disconnects', async (_, error) => {
-      node.answers = [error]
-      const adapter = hub3XrplAdapter(buildProvider(buildWallet()))
+    ])(
+      'rejects %s as a WalletPortError UNEXPECTED whose cause is the original, and still disconnects',
+      async (_, error) => {
+        node.answers = [error]
+        const adapter = hub3XrplAdapter(buildProvider(buildWallet()))
 
-      const rejection = await adapter
-        .getTransactionInfo({ hash: 'h' })
-        .catch((error: unknown) => error)
+        const rejection = await adapter
+          .getTransactionInfo({ hash: 'h' })
+          .catch((error: unknown) => error)
 
-      expect(rejection).toBe(error)
-      expect(node.log).toEqual(txRead('h'))
-    })
+        expectWalletPortError(rejection, {
+          type: 'UNEXPECTED',
+          message: 'Unexpected error',
+          cause: error,
+        })
+        expect(node.log).toEqual(txRead('h'))
+      },
+    )
 
-    test('rejects with the connect error as it is, and still disconnects', async () => {
+    test('rejects the connect error as a WalletPortError UNEXPECTED whose cause is the original, and still disconnects', async () => {
       const error = new Error('Cannot reach the node.')
       node.connectError = error
       const adapter = hub3XrplAdapter(buildProvider(buildWallet()))
@@ -636,12 +654,16 @@ describe('hub3XrplAdapter', () => {
         .getTransactionInfo({ hash: 'h' })
         .catch((error: unknown) => error)
 
-      expect(rejection).toBe(error)
+      expectWalletPortError(rejection, {
+        type: 'UNEXPECTED',
+        message: 'Unexpected error',
+        cause: error,
+      })
       expect(node.log).toEqual([['new', NODE_URL], ['connect'], ['disconnect']])
     })
   })
 
-  test('`getTrustline` answers the matching line’s limit as it is, and rejects with the hub3 namespace’s own error, not a SignerError', async () => {
+  test('`getTrustline` answers the matching line’s limit as it is, and rejects hub3’s user-rejected error as a WalletPortError 4001 whose cause is the original', async () => {
     const error = new Hub3Error(
       'PROVIDER_USER_REJECTED_REQUEST',
       'The wallet said no.',
@@ -652,12 +674,36 @@ describe('hub3XrplAdapter', () => {
     await expect(
       adapter.getTrustline({ prerequisite: xrplTrustline() }),
     ).resolves.toBe('12.5')
-    await expect(
-      adapter
-        .getTrustline({ prerequisite: xrplTrustline() })
-        .catch((error: unknown) => error),
-    ).resolves.toBe(error)
+    const rejection = await adapter
+      .getTrustline({ prerequisite: xrplTrustline() })
+      .catch((error: unknown) => error)
+    expectWalletPortError(rejection, {
+      type: 4001,
+      message: 'User rejected the transaction',
+      cause: error,
+    })
   })
+
+  test.each(providerReadingCalls)(
+    '`%s` rejects as a WalletPortError UNEXPECTED whose cause is what the provider’s `get` throws',
+    async (_, call) => {
+      const error = new Error('The provider broke.')
+      const provider = buildProvider(buildWallet())
+      vi.spyOn(provider, 'get').mockImplementation(() => {
+        throw error
+      })
+
+      const rejection: unknown = await call(hub3XrplAdapter(provider)).catch(
+        (error: unknown) => error,
+      )
+
+      expectWalletPortError(rejection, {
+        type: 'UNEXPECTED',
+        message: 'Unexpected error',
+        cause: error,
+      })
+    },
+  )
 
   test('a provider without an `xrpl` hub3 namespace does not compile', () => {
     const provider = new ProviderBuilder('evm-only', { store: createStore() })

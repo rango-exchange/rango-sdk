@@ -5,6 +5,7 @@ import type { mainAPI } from 'rango-types'
 
 import { TransactionType } from 'rango-types'
 
+import { tryRunAndRejectWithWalletPortError } from './errors.js'
 import { buildSingleChainWallet, getNamespace } from './utils.js'
 
 type TronProvider = Provider<{ tron: TronActions }>
@@ -18,41 +19,47 @@ export function hub3TronAdapter(provider: TronProvider): TronWallet {
       type: TransactionType.TRON,
     }),
     async getAllowance({ prerequisite }) {
-      return getNamespace(provider, NAMESPACE_KEY).getAllowance({
-        token: prerequisite.token,
-        owner: prerequisite.wallet,
-        spender: prerequisite.spender,
+      return tryRunAndRejectWithWalletPortError(async () => {
+        return getNamespace(provider, NAMESPACE_KEY).getAllowance({
+          token: prerequisite.token,
+          owner: prerequisite.wallet,
+          spender: prerequisite.spender,
+        })
       })
     },
     // No fee limit is passed, so hub3 builds the approve with its default one.
     async buildTransaction({ prerequisite }) {
-      const approveTransaction = await getNamespace(
-        provider,
-        NAMESPACE_KEY,
-      ).buildApproveTransaction({
-        token: prerequisite.token,
-        owner: prerequisite.wallet,
-        spender: prerequisite.spender,
-        amount: prerequisite.amount,
+      return tryRunAndRejectWithWalletPortError(async () => {
+        const approveTransaction = await getNamespace(
+          provider,
+          NAMESPACE_KEY,
+        ).buildApproveTransaction({
+          token: prerequisite.token,
+          owner: prerequisite.wallet,
+          spender: prerequisite.spender,
+          amount: prerequisite.amount,
+        })
+        return {
+          type: TransactionType.TRON,
+          blockChain: prerequisite.blockChain,
+          isApprovalTx: true,
+          prerequisites: [],
+          raw_data: parseRawData(provider, approveTransaction.raw_data),
+          raw_data_hex: approveTransaction.raw_data_hex ?? null,
+          txID: approveTransaction.txID,
+          visible: approveTransaction.visible ?? false,
+          __payload__: approveTransaction.__payload__ ?? {},
+        }
       })
-      return {
-        type: TransactionType.TRON,
-        blockChain: prerequisite.blockChain,
-        isApprovalTx: true,
-        prerequisites: [],
-        raw_data: parseRawData(provider, approveTransaction.raw_data),
-        raw_data_hex: approveTransaction.raw_data_hex ?? null,
-        txID: approveTransaction.txID,
-        visible: approveTransaction.visible ?? false,
-        __payload__: approveTransaction.__payload__ ?? {},
-      }
     },
     // Passed on as hub3 answers it: the SDK decides whether the approve succeeded.
     async getTransactionInfo({ hash }) {
-      return getNamespace(
-        provider,
-        NAMESPACE_KEY,
-      ).getUnconfirmedTransactionInfo(hash)
+      return tryRunAndRejectWithWalletPortError(async () => {
+        return getNamespace(
+          provider,
+          NAMESPACE_KEY,
+        ).getUnconfirmedTransactionInfo(hash)
+      })
     },
   }
 }

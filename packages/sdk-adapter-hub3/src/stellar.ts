@@ -5,6 +5,7 @@ import type { StellarWallet } from '@rango-dev/sdk'
 import { Asset, Operation } from '@stellar/stellar-sdk'
 import { TransactionType } from 'rango-types'
 
+import { tryRunAndRejectWithWalletPortError } from './errors.js'
 import { buildSingleChainWallet, getNamespace } from './utils.js'
 
 type StellarProvider = Provider<{ stellar: StellarActions }>
@@ -22,48 +23,52 @@ export function hub3StellarAdapter(provider: StellarProvider): StellarWallet {
       key: NAMESPACE_KEY,
       type: TransactionType.STELLAR,
     }),
-    // An account the network doesn't know rejects, in its own form.
+    // An account the network doesn't know rejects with a `WalletPortError` UNEXPECTED, caused by the network's error.
     async getTrustline({ prerequisite }) {
-      const { wallet, code, issuer } = prerequisite
-      const lines = await getNamespace(provider, NAMESPACE_KEY).balanceLines(
-        wallet,
-      )
-      for (const line of lines) {
-        if (
-          line.asset_type !== 'native' &&
-          line.asset_type !== 'liquidity_pool_shares' &&
-          line.asset_code === code &&
-          line.asset_issuer === issuer
-        ) {
-          return line.limit
+      return tryRunAndRejectWithWalletPortError(async () => {
+        const { wallet, code, issuer } = prerequisite
+        const lines = await getNamespace(provider, NAMESPACE_KEY).balanceLines(
+          wallet,
+        )
+        for (const line of lines) {
+          if (
+            line.asset_type !== 'native' &&
+            line.asset_type !== 'liquidity_pool_shares' &&
+            line.asset_code === code &&
+            line.asset_issuer === issuer
+          ) {
+            return line.limit
+          }
         }
-      }
-      return null
+        return null
+      })
     },
     async buildTransaction({ prerequisite, limit }) {
-      const operation = Operation.changeTrust({
-        asset: new Asset(prerequisite.code, prerequisite.issuer),
-        limit,
-      })
-      const nowS = Math.floor(Date.now() / MS_PER_S)
-      return {
-        type: TransactionType.STELLAR,
-        blockChain: prerequisite.blockChain,
-        prerequisites: [],
-        data: {
-          baseFee: TRUSTLINE_BASE_FEE,
-          memoXdrBase64: null,
-          preconditions: {
-            timeBounds: { minTime: 0, maxTime: nowS + TRUSTLINE_TIMEOUT_S },
-            ledgerBounds: { minLedger: 0, maxLedger: 0 },
-            minSeqNumber: null,
-            minSeqAge: null,
-            minSeqLedgerGap: null,
-            extraSigners: null,
+      return tryRunAndRejectWithWalletPortError(async () => {
+        const operation = Operation.changeTrust({
+          asset: new Asset(prerequisite.code, prerequisite.issuer),
+          limit,
+        })
+        const nowS = Math.floor(Date.now() / MS_PER_S)
+        return {
+          type: TransactionType.STELLAR,
+          blockChain: prerequisite.blockChain,
+          prerequisites: [],
+          data: {
+            baseFee: TRUSTLINE_BASE_FEE,
+            memoXdrBase64: null,
+            preconditions: {
+              timeBounds: { minTime: 0, maxTime: nowS + TRUSTLINE_TIMEOUT_S },
+              ledgerBounds: { minLedger: 0, maxLedger: 0 },
+              minSeqNumber: null,
+              minSeqAge: null,
+              minSeqLedgerGap: null,
+              extraSigners: null,
+            },
+            operationsXdrBase64: [operation.toXDR('base64')],
           },
-          operationsXdrBase64: [operation.toXDR('base64')],
-        },
-      }
+        }
+      })
     },
   }
 }

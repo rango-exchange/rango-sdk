@@ -4,6 +4,7 @@ import 'fake-indexeddb/auto'
 import type { StellarTrustline, StellarTx } from '../tests/support.js'
 import type { StellarActions } from '@hub3js/stellar'
 import type * as Sdk from '@rango-dev/sdk'
+import type { WalletPortErrorType } from '@rango-dev/sdk-wallet-port-error'
 import type { Horizon } from '@stellar/stellar-sdk'
 import type { GenericSigner, SignerFactory } from 'rango-types'
 
@@ -13,13 +14,10 @@ import {
   NamespaceBuilder,
   ProviderBuilder,
 } from '@hub3js/core'
+import { WalletPortErrorTypes } from '@rango-dev/sdk-wallet-port-error'
 import { Asset, NotFoundError, Operation, xdr } from '@stellar/stellar-sdk'
 import { IDBFactory } from 'fake-indexeddb'
-import {
-  DefaultSignerFactory,
-  SignerErrorCode,
-  TransactionType,
-} from 'rango-types'
+import { DefaultSignerFactory, TransactionType } from 'rango-types'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 
 import {
@@ -29,6 +27,7 @@ import {
   evmBlockchains,
   EXECUTION_OPTIONS,
   expectPrerequisiteFailed,
+  expectWalletPortError,
   historyOf,
   httpClient,
   resetHttpClient,
@@ -262,6 +261,34 @@ async function start(
   return client
 }
 
+const trustlineReadErrors: [string, WalletPortErrorType, string, Error][] = [
+  [
+    'an account the network does not know',
+    'UNEXPECTED',
+    'Unexpected error',
+    new NotFoundError('Not Found', {}),
+  ],
+  [
+    'hub3’s user-rejected error',
+    WalletPortErrorTypes.EIP1193.USER_REJECTED_REQUEST,
+    'User rejected the transaction',
+    new Hub3Error('PROVIDER_USER_REJECTED_REQUEST', 'The wallet said no.'),
+  ],
+]
+
+// Each method that reads the hub3 provider, called with a valid request.
+const providerReadingCalls: [
+  string,
+  (adapter: Sdk.StellarWallet) => Promise<unknown>,
+][] = [
+  ['getAccount', async (adapter) => adapter.getAccount()],
+  ['signAndSend', async (adapter) => adapter.signAndSend({ tx: stellarTx() })],
+  [
+    'getTrustline',
+    async (adapter) => adapter.getTrustline({ prerequisite: trustline() }),
+  ],
+]
+
 let factory = new IDBFactory()
 
 describe('hub3StellarAdapter', () => {
@@ -338,7 +365,7 @@ describe('hub3StellarAdapter', () => {
     ])
   })
 
-  test('hub3’s user-rejected error, thrown by the signer, fails the Execution USER_REJECT and reports it', async () => {
+  test('hub3’s user-rejected error, thrown by the signer, fails the Execution USER_REJECT and reports it, with hub3’s message as the detail', async () => {
     const error = new Hub3Error(
       'PROVIDER_USER_REJECTED_REQUEST',
       'The wallet said no.',
@@ -353,17 +380,17 @@ describe('hub3StellarAdapter', () => {
     expect(view?._storage.failure).toEqual({
       reasonCode: 'USER_REJECT',
       message: 'User rejected the transaction',
-      detail: 'User rejected the transaction',
+      detail: 'The wallet said no.',
     })
     expect(httpClient.reportFailure).toHaveBeenCalledWith(
       expect.objectContaining({
         eventType: 'USER_REJECT',
-        reason: 'User rejected the transaction',
+        reason: 'The wallet said no.',
       }),
     )
   })
 
-  test('a sign error that is not a rejection rejects as a SignerError UNEXPECTED_BEHAVIOUR with the original as its cause', async () => {
+  test('a sign error that is not a rejection rejects as a WalletPortError UNEXPECTED with the original as its cause', async () => {
     const { signer, signAndSendTx } = buildSigner()
     const error = new Error('The wallet crashed.')
     signAndSendTx.mockRejectedValue(error)
@@ -375,13 +402,14 @@ describe('hub3StellarAdapter', () => {
       .signAndSend({ tx: stellarTx() })
       .catch((error: unknown) => error)
 
-    expect(rejection).toMatchObject({
-      code: SignerErrorCode.UNEXPECTED_BEHAVIOUR,
+    expectWalletPortError(rejection, {
+      type: 'UNEXPECTED',
+      message: 'Unexpected error',
       cause: error,
     })
   })
 
-  test('a sign while the provider has no connected account rejects as a SignerError UNEXPECTED_BEHAVIOUR, without asking the signer', async () => {
+  test('a sign while the provider has no connected account rejects as a WalletPortError UNEXPECTED, without asking the signer', async () => {
     const { signer, signAndSendTx } = buildSigner()
     const adapter = hub3StellarAdapter(
       buildProvider(
@@ -393,8 +421,9 @@ describe('hub3StellarAdapter', () => {
       .signAndSend({ tx: stellarTx() })
       .catch((error: unknown) => error)
 
-    expect(rejection).toMatchObject({
-      code: SignerErrorCode.UNEXPECTED_BEHAVIOUR,
+    expectWalletPortError(rejection, {
+      type: 'UNEXPECTED',
+      message: 'Unexpected error',
     })
     expect(signAndSendTx).not.toHaveBeenCalled()
   })
@@ -524,27 +553,18 @@ describe('hub3StellarAdapter', () => {
       ).resolves.toBeNull()
     })
 
-    test.each<[string, Error]>([
-      [
-        'an account the network does not know',
-        new NotFoundError('Not Found', {}),
-      ],
-      [
-        'hub3’s user-rejected error',
-        new Hub3Error('PROVIDER_USER_REJECTED_REQUEST', 'The wallet said no.'),
-      ],
-    ])(
-      'rejects for %s with the error as it is, not a SignerError',
-      async (_, error) => {
+    test.each(trustlineReadErrors)(
+      'rejects %s as a WalletPortError %s whose cause is the original',
+      async (_, type, message, error) => {
         const adapter = hub3StellarAdapter(
           buildProvider(buildWallet({ lines: [error] })),
         )
 
-        await expect(
-          adapter
-            .getTrustline({ prerequisite: trustline() })
-            .catch((error: unknown) => error),
-        ).resolves.toBe(error)
+        const rejection = await adapter
+          .getTrustline({ prerequisite: trustline() })
+          .catch((error: unknown) => error)
+
+        expectWalletPortError(rejection, { type, message, cause: error })
       },
     )
   })
@@ -606,7 +626,7 @@ describe('hub3StellarAdapter', () => {
       expect(operation.line).toMatchObject({ code: 'EURC', issuer: ISSUER })
     })
 
-    test('rejects with the Stellar SDK’s own error for an asset it cannot build', async () => {
+    test('rejects as a WalletPortError UNEXPECTED, with the Stellar SDK’s own error as its cause, for an asset it cannot build', async () => {
       const adapter = hub3StellarAdapter(buildProvider(buildWallet()))
 
       const rejection = await adapter
@@ -616,10 +636,34 @@ describe('hub3StellarAdapter', () => {
         })
         .catch((error: unknown) => error)
 
-      expect(rejection).toBeInstanceOf(Error)
-      expect(rejection).not.toMatchObject({ code: expect.anything() })
+      expectWalletPortError(rejection, {
+        type: 'UNEXPECTED',
+        message: 'Unexpected error',
+        cause: expect.any(Error),
+      })
     })
   })
+
+  test.each(providerReadingCalls)(
+    '`%s` rejects as a WalletPortError UNEXPECTED whose cause is what the provider’s `get` throws',
+    async (_, call) => {
+      const error = new Error('The provider broke.')
+      const provider = buildProvider(buildWallet())
+      vi.spyOn(provider, 'get').mockImplementation(() => {
+        throw error
+      })
+
+      const rejection: unknown = await call(hub3StellarAdapter(provider)).catch(
+        (error: unknown) => error,
+      )
+
+      expectWalletPortError(rejection, {
+        type: 'UNEXPECTED',
+        message: 'Unexpected error',
+        cause: error,
+      })
+    },
+  )
 
   test('a provider without a `stellar` hub3 namespace does not compile', () => {
     const provider = new ProviderBuilder('evm-only', { store: createStore() })

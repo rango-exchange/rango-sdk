@@ -3,9 +3,11 @@
  * tests reach. It loads the built `@rango-dev/sdk`, whose legacy client the `rango-sdk` mock below replaces. Test-only: not published.
  */
 import type * as Sdk from '@rango-dev/sdk'
+import type { WalletPortErrorType } from '@rango-dev/sdk-wallet-port-error'
 import type { SignerErrorCode } from 'rango-types'
 import type { Mock } from 'vitest'
 
+import { WalletPortError } from '@rango-dev/sdk-wallet-port-error'
 import * as LegacySdk from 'rango-sdk'
 import { SignerError } from 'rango-types'
 import { expect, vi } from 'vitest'
@@ -346,15 +348,24 @@ function scripted<T>(
 }
 
 /*
- * What a signer rejects with: a real `SignerError` with `code`, its default message, `detail` as its root, so
+ * What a signer rejects with: a real `SignerError` with `code`, its default message, `root` as its root, so
  * `getErrorDetail()` answers it (but for `REJECTED_BY_USER`, which drops it), and `cause`.
  */
 export function signerError(
   code: SignerErrorCode,
-  detail = 'Wallet said no',
+  root: unknown = 'Wallet said no',
   cause?: unknown,
 ): SignerError {
-  return new SignerError(code, undefined, detail, undefined, cause)
+  return new SignerError(code, undefined, root, undefined, cause)
+}
+
+// Checks that `rejection` is a `WalletPortError` with `type`, `message` and, when given, `cause`.
+export function expectWalletPortError(
+  rejection: unknown,
+  expected: { type: WalletPortErrorType; message: string; cause?: unknown },
+): void {
+  expect(rejection).toBeInstanceOf(WalletPortError)
+  expect(rejection).toMatchObject(expected)
 }
 
 // A recorded event that carries a `HistoryItem`: every one but `loaded`.

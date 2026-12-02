@@ -4,7 +4,7 @@ import type { GenericSigner, mainAPI, TransactionType } from 'rango-types'
 
 import { AccountId } from 'caip'
 
-import { tryRunAndRejectWithSignerError } from './errors.js'
+import { tryRunAndRejectWithWalletPortError } from './errors.js'
 
 export function getNamespace<TNS, K extends keyof TNS & string>(
   provider: Provider<TNS>,
@@ -88,10 +88,12 @@ export function buildSingleChainWallet<
   const { key, type } = options
   return {
     async getAccount() {
-      return getFirstAccount(provider.get(key))
+      return tryRunAndRejectWithWalletPortError(async () => {
+        return getFirstAccount(provider.get(key))
+      })
     },
     async signAndSend({ tx }) {
-      return tryRunAndRejectWithSignerError(async () => {
+      return tryRunAndRejectWithWalletPortError(async () => {
         const address = getFirstAccount(getNamespace(provider, key))
         if (address === null) {
           throw new Error(
