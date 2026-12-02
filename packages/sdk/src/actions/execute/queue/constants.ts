@@ -1,7 +1,9 @@
 import type { BlockReason, StepEvent } from '../mod.js'
+import type { WalletPortErrorType } from '@rango-dev/sdk-wallet-port-error'
 import type { APIErrorCode, TransactionPrerequisiteType } from 'rango-types'
 
-import { SignerErrorCode, TransactionType } from 'rango-types'
+import { WalletPortErrorTypes } from '@rango-dev/sdk-wallet-port-error'
+import { TransactionType } from 'rango-types'
 
 export const QUEUE_NAME = 'sdk-swap'
 
@@ -35,16 +37,39 @@ export const BLOCKED_EVENT_STATUS_BY_BLOCK_REASON: Readonly<
   NETWORK_MISMATCH: 'waiting_for_network_change',
 }
 
-export const REASON_CODE_BY_SIGNER_ERROR_CODE: Readonly<
-  Record<SignerErrorCode, APIErrorCode>
+export const REASON_CODE_BY_WALLET_PORT_ERROR_TYPE: Readonly<
+  Record<WalletPortErrorType, APIErrorCode>
 > = {
-  [SignerErrorCode.REJECTED_BY_USER]: 'USER_REJECT',
-  [SignerErrorCode.SIGN_TX_ERROR]: 'CALL_WALLET_FAILED',
-  [SignerErrorCode.SEND_TX_ERROR]: 'SEND_TX_FAILED',
-  [SignerErrorCode.TX_FAILED_IN_BLOCKCHAIN]: 'TX_FAILED_IN_BLOCKCHAIN',
-  [SignerErrorCode.NOT_IMPLEMENTED]: 'CLIENT_UNEXPECTED_BEHAVIOUR',
-  [SignerErrorCode.OPERATION_UNSUPPORTED]: 'CLIENT_UNEXPECTED_BEHAVIOUR',
-  [SignerErrorCode.UNEXPECTED_BEHAVIOUR]: 'CLIENT_UNEXPECTED_BEHAVIOUR',
+  [WalletPortErrorTypes.EIP1193.USER_REJECTED_REQUEST]: 'USER_REJECT',
+  [WalletPortErrorTypes.EIP1193.UNAUTHORIZED]: 'CLIENT_UNEXPECTED_BEHAVIOUR',
+  [WalletPortErrorTypes.EIP1193.UNSUPPORTED_METHOD]:
+    'CLIENT_UNEXPECTED_BEHAVIOUR',
+  [WalletPortErrorTypes.EIP1193.DISCONNECTED]: 'CLIENT_UNEXPECTED_BEHAVIOUR',
+  [WalletPortErrorTypes.EIP1193.CHAIN_DISCONNECTED]:
+    'CLIENT_UNEXPECTED_BEHAVIOUR',
+  [WalletPortErrorTypes.EIP1474.PARSE_ERROR]: 'CLIENT_UNEXPECTED_BEHAVIOUR',
+  [WalletPortErrorTypes.EIP1474.INVALID_REQUEST]: 'CLIENT_UNEXPECTED_BEHAVIOUR',
+  [WalletPortErrorTypes.EIP1474.METHOD_NOT_FOUND]:
+    'CLIENT_UNEXPECTED_BEHAVIOUR',
+  [WalletPortErrorTypes.EIP1474.INVALID_PARAMS]: 'CLIENT_UNEXPECTED_BEHAVIOUR',
+  [WalletPortErrorTypes.EIP1474.INTERNAL_ERROR]: 'CLIENT_UNEXPECTED_BEHAVIOUR',
+  [WalletPortErrorTypes.EIP1474.INVALID_INPUT]: 'CLIENT_UNEXPECTED_BEHAVIOUR',
+  [WalletPortErrorTypes.EIP1474.RESOURCE_NOT_FOUND]:
+    'CLIENT_UNEXPECTED_BEHAVIOUR',
+  [WalletPortErrorTypes.EIP1474.RESOURCE_UNAVAILABLE]:
+    'CLIENT_UNEXPECTED_BEHAVIOUR',
+  [WalletPortErrorTypes.EIP1474.TRANSACTION_REJECTED]:
+    'CLIENT_UNEXPECTED_BEHAVIOUR',
+  [WalletPortErrorTypes.EIP1474.METHOD_NOT_SUPPORTED]:
+    'CLIENT_UNEXPECTED_BEHAVIOUR',
+  [WalletPortErrorTypes.EIP1474.LIMIT_EXCEEDED]: 'CLIENT_UNEXPECTED_BEHAVIOUR',
+  [WalletPortErrorTypes.EIP1474.JSON_RPC_VERSION_NOT_SUPPORTED]:
+    'CLIENT_UNEXPECTED_BEHAVIOUR',
+  [WalletPortErrorTypes.CUSTOM.SIGN_TX_ERROR]: 'CALL_WALLET_FAILED',
+  [WalletPortErrorTypes.CUSTOM.SEND_TX_ERROR]: 'SEND_TX_FAILED',
+  [WalletPortErrorTypes.CUSTOM.TX_FAILED_IN_BLOCKCHAIN]:
+    'TX_FAILED_IN_BLOCKCHAIN',
+  [WalletPortErrorTypes.CUSTOM.UNEXPECTED]: 'CLIENT_UNEXPECTED_BEHAVIOUR',
 }
 
 export const PREREQUISITE_READ_FAILURE_MESSAGE_BY_TYPE: Readonly<

@@ -198,7 +198,7 @@ const getWallet: GetWallet = ({ namespace }) => wallets[namespace]
 | `bip122`                           | `getAccount`, `signAndSend`                                                                                                                   | Transfers on every UTXO blockchain.                                                                               |
 | `solana`, `starknet`, `ton`, `sui` | `getAccount`, `signAndSend`                                                                                                                   | Their own transactions.                                                                                           |
 
-No request carries the address: sign with the wallet's active account. A method that fails rejects with a `SignerError` (exported with `SignerErrorCode`), whose `code` and `getErrorDetail()` make the stored failure.
+No request carries the address: sign with the wallet's active account. A method that fails rejects with a `WalletPortError` from [`@rango-dev/sdk-wallet-port-error`](https://github.com/rango-exchange/rango-sdk/blob/main/packages/sdk-wallet-port-error/README.md), which you install and import yourself, as it is a peer dependency of the SDK. Its `type` makes the reason code, its `message` is stored as it is, and its `cause`'s `message`, if any, is the detail. Any other rejection is stored as `CLIENT_UNEXPECTED_BEHAVIOUR` but not reported to Rango.
 
 - `getAccount`: answer the account the wallet will sign with, or `null` when it isn't connected. Never prompt.
 - `getChainId`: answer the wallet's chain ID, hex or decimal.
@@ -297,18 +297,18 @@ Each execution method throws only `SdkError`, apart from an error your `emitter`
 
 A swap that fails while it runs is never thrown: the **Execution** ends `FAILED` (or `CANCELED`) with `{ reasonCode, message, detail }` (`ExecutionFailure`) in `_storage.failure`.
 
-| `reasonCode`                  | When                                                                                                                                                               |
-| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `FETCH_TX_FAILED`             | `/tx/create` fails or answers no transaction, or a Cosmos or unknown transaction type.                                                                             |
-| `CLIENT_UNEXPECTED_BEHAVIOUR` | The SDK refuses the transaction, a **Prerequisite**'s read or build rejects or it fails on chain, a status answer has a `newTx`, or a method rejects unexpectedly. |
-| `TX_EXPIRED`                  | After a reload, a main transaction was being signed.                                                                                                               |
-| `USER_REJECT`                 | The user rejected: a `SignerError` coded `REJECTED_BY_USER`.                                                                                                       |
-| `CALL_WALLET_FAILED`          | A `SignerError` coded `SIGN_TX_ERROR`.                                                                                                                             |
-| `SEND_TX_FAILED`              | A `SignerError` coded `SEND_TX_ERROR`.                                                                                                                             |
-| `TX_FAILED_IN_BLOCKCHAIN`     | A `SignerError` coded `TX_FAILED_IN_BLOCKCHAIN`.                                                                                                                   |
-| `INSUFFICIENT_APPROVE`        | A signed approve's allowance isn't confirmed within 30 s.                                                                                                          |
-| `TX_FAIL`                     | Rango's status answer says the step failed on chain.                                                                                                               |
-| `USER_CANCEL`                 | `cancel()` ended it.                                                                                                                                               |
+| `reasonCode`                  | When                                                                                                                                                                     |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `FETCH_TX_FAILED`             | `/tx/create` fails or answers no transaction, or a Cosmos or unknown transaction type.                                                                                   |
+| `CLIENT_UNEXPECTED_BEHAVIOUR` | The SDK refuses the transaction, a **Prerequisite**'s read or build rejects or it fails on chain, a status answer has a `newTx`, or a method rejects with anything else. |
+| `TX_EXPIRED`                  | After a reload, a main transaction was being signed.                                                                                                                     |
+| `USER_REJECT`                 | The user rejected: a `WalletPortError` of type `4001` (`USER_REJECTED_REQUEST`).                                                                                         |
+| `CALL_WALLET_FAILED`          | A `WalletPortError` of type `'SIGN_TX_ERROR'`.                                                                                                                           |
+| `SEND_TX_FAILED`              | A `WalletPortError` of type `'SEND_TX_ERROR'`.                                                                                                                           |
+| `TX_FAILED_IN_BLOCKCHAIN`     | A `WalletPortError` of type `'TX_FAILED_IN_BLOCKCHAIN'`.                                                                                                                 |
+| `INSUFFICIENT_APPROVE`        | A signed approve's allowance isn't confirmed within 30 s.                                                                                                                |
+| `TX_FAIL`                     | Rango's status answer says the step failed on chain.                                                                                                                     |
+| `USER_CANCEL`                 | `cancel()` ended it.                                                                                                                                                     |
 
 **Warning: `newTx` leaves funds mid-route.** A step whose status answer has a `newTx` fails mid-route, with the funds in the intermediate token. Tell the user where their funds are.
 

@@ -5,7 +5,6 @@ import type * as Sdk from '../../mod.js'
 
 import { IDBFactory } from 'fake-indexeddb'
 import * as LegacySdk from 'rango-sdk'
-import { SignerErrorCode } from 'rango-types'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 
 import {
@@ -30,12 +29,12 @@ import {
   resetHttpClient,
   scriptCreateTransaction,
   settle,
-  signerError,
   statusResponse,
   stubWindow,
   succeeded,
   switchingNamespaces,
   viewOf,
+  walletPortError,
 } from '../../../tests/support.js'
 
 const MISMATCH: Sdk.BlockReason = {
@@ -69,9 +68,9 @@ const SERVICE_UNAVAILABLE = 503
 
 let factory = new IDBFactory()
 
-// What a signer rejects with, with a `cause` whose message a report would carry.
+// What a WalletPort method rejects with, with a `cause` whose message a report would carry.
 const signerRejection = (): Error =>
-  signerError(SignerErrorCode.SIGN_TX_ERROR, 'Wallet said no', {
+  walletPortError('SIGN_TX_ERROR', 'Wallet said no', {
     message: 'provider gone',
   })
 

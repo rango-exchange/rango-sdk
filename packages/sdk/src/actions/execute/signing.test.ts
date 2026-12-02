@@ -2,7 +2,10 @@
 import 'fake-indexeddb/auto'
 
 import type * as Sdk from '../../mod.js'
+import type { WalletPortErrorType } from '@rango-dev/sdk-wallet-port-error'
+import type { APIErrorCode } from 'rango-types'
 
+import { WalletPortErrorTypes } from '@rango-dev/sdk-wallet-port-error'
 import { IDBFactory } from 'fake-indexeddb'
 import { SignerError, SignerErrorCode } from 'rango-types'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
@@ -18,10 +21,10 @@ import {
   resetHttpClient,
   scriptCreateTransaction,
   settle,
-  signerError,
   statusResponse,
   succeeded,
   waitingNamespaces,
+  walletPortError,
 } from '../../../tests/support.js'
 
 const POLL_INTERVAL_MS = 5_000
@@ -75,57 +78,53 @@ describe('a sign rejection', () => {
     vi.useRealTimers()
   })
 
-  // A SignerError's message and detail are its `getErrorDetail()`'s: a user reject's are fixed, the rest keep the root.
-  test.each([
-    [
-      SignerErrorCode.REJECTED_BY_USER,
-      'USER_REJECT',
-      'User rejected the transaction',
-      'User rejected the transaction',
-    ],
-    [
-      SignerErrorCode.SIGN_TX_ERROR,
-      'CALL_WALLET_FAILED',
-      'Error signing the transaction',
-      'Wallet said no',
-    ],
-    [
-      SignerErrorCode.SEND_TX_ERROR,
-      'SEND_TX_FAILED',
-      'Error sending the transaction',
-      'Wallet said no',
-    ],
-    [
-      SignerErrorCode.TX_FAILED_IN_BLOCKCHAIN,
-      'TX_FAILED_IN_BLOCKCHAIN',
-      'Transaction failed in blockchain',
-      'Wallet said no',
-    ],
-    [
-      SignerErrorCode.NOT_IMPLEMENTED,
-      'CLIENT_UNEXPECTED_BEHAVIOUR',
-      'Operation not implemented',
-      'Wallet said no',
-    ],
-    [
-      SignerErrorCode.OPERATION_UNSUPPORTED,
-      'CLIENT_UNEXPECTED_BEHAVIOUR',
-      'Unsupported operation',
-      'Wallet said no',
-    ],
-    [
-      SignerErrorCode.UNEXPECTED_BEHAVIOUR,
-      'CLIENT_UNEXPECTED_BEHAVIOUR',
-      'Unexpected error',
-      'Wallet said no',
-    ],
-  ])(
-    'a SignerError coded %s is stored and reported as %s with its getErrorDetail message and detail, and the entry stays sign_requested',
-    async (code, reasonCode, message, detail) => {
-      const { view } = await runRejectedSignAndSend(signerError(code))
+  // A WalletPortError keeps the Host's message; its detail is its cause's message, or null without one.
+  test.each(
+    (
+      [
+        [WalletPortErrorTypes.EIP1193.USER_REJECTED_REQUEST, 'USER_REJECT'],
+        [WalletPortErrorTypes.CUSTOM.SIGN_TX_ERROR, 'CALL_WALLET_FAILED'],
+        [WalletPortErrorTypes.CUSTOM.SEND_TX_ERROR, 'SEND_TX_FAILED'],
+        [
+          WalletPortErrorTypes.CUSTOM.TX_FAILED_IN_BLOCKCHAIN,
+          'TX_FAILED_IN_BLOCKCHAIN',
+        ],
+        [
+          WalletPortErrorTypes.EIP1193.UNSUPPORTED_METHOD,
+          'CLIENT_UNEXPECTED_BEHAVIOUR',
+        ],
+        [
+          WalletPortErrorTypes.EIP1474.TRANSACTION_REJECTED,
+          'CLIENT_UNEXPECTED_BEHAVIOUR',
+        ],
+        [
+          WalletPortErrorTypes.EIP1474.METHOD_NOT_SUPPORTED,
+          'CLIENT_UNEXPECTED_BEHAVIOUR',
+        ],
+        [
+          WalletPortErrorTypes.EIP1474.INTERNAL_ERROR,
+          'CLIENT_UNEXPECTED_BEHAVIOUR',
+        ],
+        [WalletPortErrorTypes.CUSTOM.UNEXPECTED, 'CLIENT_UNEXPECTED_BEHAVIOUR'],
+      ] satisfies [WalletPortErrorType, APIErrorCode][]
+    ).flatMap(([type, reasonCode]) => [
+      [type, reasonCode, 'with a cause', 'nonce too low'] as const,
+      [type, reasonCode, 'without a cause', null] as const,
+    ]),
+  )(
+    'a WalletPortError of type %s is stored and reported as %s %s, with its message, and the entry stays sign_requested',
+    async (type, reasonCode, _, detail) => {
+      const cause = detail === null ? undefined : { message: detail }
+      const { view } = await runRejectedSignAndSend(
+        walletPortError(type, 'Host says no', cause),
+      )
 
       expect(view._queue.status).toBe('FAILED')
-      expect(view._storage.failure).toEqual({ reasonCode, message, detail })
+      expect(view._storage.failure).toEqual({
+        reasonCode,
+        message: 'Host says no',
+        detail,
+      })
       expect(view._storage.transactions.s1?.execution).toEqual({
         status: 'sign_requested',
         result: { walletResult: null, checkResult: null },
@@ -135,43 +134,20 @@ describe('a sign rejection', () => {
         requestId: 'request-1',
         step: 1,
         eventType: reasonCode,
-        reason: detail,
+        reason: detail ?? '',
         tags: { wallet: 'metamask' },
       })
       expect(httpClient.checkStatus).not.toHaveBeenCalled()
     },
   )
 
-  test('a SignerError whose getErrorDetail throws on a circular root keeps its code, with its own message and a null detail', async () => {
-    // Made circular only once built: the constructor stringifies its root too.
-    const root: { self?: unknown } = {}
-    const error = new SignerError(
-      SignerErrorCode.SIGN_TX_ERROR,
-      'Signing broke',
-      root,
-    )
-    root.self = root
-    expect(() => error.getErrorDetail()).toThrow()
-
-    const { view } = await runRejectedSignAndSend(error)
-
-    expect(view._queue.status).toBe('FAILED')
-    expect(view._storage.failure).toEqual({
-      reasonCode: 'CALL_WALLET_FAILED',
-      message: 'Signing broke',
-      detail: null,
-    })
-    expect(httpClient.reportFailure).toHaveBeenCalledWith({
-      requestId: 'request-1',
-      step: 1,
-      eventType: 'CALL_WALLET_FAILED',
-      reason: '',
-      tags: { wallet: 'metamask' },
-    })
-  })
-
   test.each([
     ['a plain Error', new Error('wallet exploded'), 'wallet exploded'],
+    [
+      'a SignerError',
+      new SignerError(SignerErrorCode.SIGN_TX_ERROR, 'Signing broke'),
+      'Signing broke',
+    ],
     [
       'a plain object coded REJECTED_BY_USER',
       { code: 'REJECTED_BY_USER', message: 'User rejected' },
@@ -212,16 +188,16 @@ describe('a sign rejection', () => {
     },
   )
 
-  test("a SignerError with a cause reports the cause's message as the reason, and the stored detail is unchanged", async () => {
-    const error = signerError(SignerErrorCode.SEND_TX_ERROR, 'Wallet said no', {
+  test("a WalletPortError with a cause stores the cause's message as its detail and reports it as the reason", async () => {
+    const error = walletPortError('SEND_TX_ERROR', 'Wallet said no', {
       message: 'nonce too low',
     })
     const { view } = await runRejectedSignAndSend(error)
 
     expect(view._storage.failure).toEqual({
       reasonCode: 'SEND_TX_FAILED',
-      message: error.message,
-      detail: 'Wallet said no',
+      message: 'Wallet said no',
+      detail: 'nonce too low',
     })
     expect(httpClient.reportFailure).toHaveBeenCalledTimes(1)
     expect(httpClient.reportFailure).toHaveBeenCalledWith({
@@ -233,53 +209,52 @@ describe('a sign rejection', () => {
     })
   })
 
-  test("a user rejection with a cause reports the detail, not the cause's message", async () => {
+  test("a user rejection with a cause keeps the Host's message and reports its detail", async () => {
     const { view } = await runRejectedSignAndSend(
-      signerError(SignerErrorCode.REJECTED_BY_USER, 'unused', {
-        message: 'User denied transaction signature',
-      }),
+      walletPortError(
+        WalletPortErrorTypes.EIP1193.USER_REJECTED_REQUEST,
+        'User rejected the request.',
+        {
+          message: 'User denied transaction signature',
+        },
+      ),
     )
 
-    expect(view._storage.failure?.detail).toBe('User rejected the transaction')
+    expect(view._storage.failure).toEqual({
+      reasonCode: 'USER_REJECT',
+      message: 'User rejected the request.',
+      detail: 'User denied transaction signature',
+    })
     expect(httpClient.reportFailure).toHaveBeenCalledWith({
       requestId: 'request-1',
       step: 1,
       eventType: 'USER_REJECT',
-      reason: 'User rejected the transaction',
+      reason: 'User denied transaction signature',
       tags: { wallet: 'metamask' },
     })
   })
 
   test.each([
-    ['a cause with no message', { code: 4001 }, 'Wallet said no'],
-    [
-      'a cause whose message is not a string',
-      { message: 42 },
-      'Wallet said no',
-    ],
-    ['a string cause', 'nonce too low', 'Wallet said no'],
-    ['a cause with no message and no detail', { code: 4001 }, ''],
-  ])('%s reports the detail, or an empty reason', async (_, cause, reason) => {
-    // No root, no detail: `getErrorDetail()` answers none.
-    const root = reason === '' ? undefined : reason
-    await runRejectedSignAndSend(
-      new SignerError(
-        SignerErrorCode.SIGN_TX_ERROR,
-        undefined,
-        root,
-        undefined,
-        cause,
-      ),
-    )
+    ['a cause with no message', { code: 4001 }],
+    ['a cause whose message is not a string', { message: 42 }],
+    ['a string cause', 'nonce too low'],
+  ])(
+    '%s stores a null detail and reports an empty reason',
+    async (_, cause) => {
+      const { view } = await runRejectedSignAndSend(
+        walletPortError('SIGN_TX_ERROR', 'Wallet said no', cause),
+      )
 
-    expect(httpClient.reportFailure).toHaveBeenCalledWith({
-      requestId: 'request-1',
-      step: 1,
-      eventType: 'CALL_WALLET_FAILED',
-      reason,
-      tags: { wallet: 'metamask' },
-    })
-  })
+      expect(view._storage.failure?.detail).toBeNull()
+      expect(httpClient.reportFailure).toHaveBeenCalledWith({
+        requestId: 'request-1',
+        step: 1,
+        eventType: 'CALL_WALLET_FAILED',
+        reason: '',
+        tags: { wallet: 'metamask' },
+      })
+    },
+  )
 })
 
 describe("the port's wait", () => {
@@ -389,7 +364,7 @@ describe("the port's wait", () => {
       () => httpClient.checkStatus.mockRejectedValue(new Error('status down')),
     ],
   ])(
-    'a rejected wait makes one status call with the signed hash, which %s, then fails with the signer code and detail',
+    'a rejected wait makes one status call with the signed hash, which %s, then fails with the WalletPortError reason code and detail',
     async (_, scriptStatus) => {
       const unhandled = vi.fn()
       process.on('unhandledRejection', unhandled)
@@ -398,7 +373,9 @@ describe("the port's wait", () => {
         const port = waitingNamespaces()
         const { client } = await createExecutionClient(port)
         port.wallet.evm.wait.mockRejectedValueOnce(
-          signerError(SignerErrorCode.SEND_TX_ERROR, 'Replaced by the user'),
+          walletPortError('SEND_TX_ERROR', 'Error sending the transaction', {
+            message: 'Replaced by the user',
+          }),
         )
 
         await confirmAndExecute(client)

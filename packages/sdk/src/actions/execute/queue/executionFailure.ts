@@ -8,9 +8,9 @@ import type { LegacyClient } from '../../../types.js'
 import type { ExecutionFailure, ExecutionRecord } from '../mod.js'
 import type { APIErrorCode } from 'rango-types'
 
-import { SignerError } from 'rango-types'
+import { WalletPortError } from '@rango-dev/sdk-wallet-port-error'
 
-import { REASON_CODE_BY_SIGNER_ERROR_CODE } from './constants.js'
+import { REASON_CODE_BY_WALLET_PORT_ERROR_TYPE } from './constants.js'
 import { getCurrentStepWalletIdForReport } from './requiredWallet.js'
 
 export class ErrorToReport extends Error {
@@ -48,6 +48,22 @@ export function getErrorMessage(error: unknown): string {
   }
 }
 
+function getCauseMessage(error: unknown): string | null {
+  if (typeof error !== 'object' || error === null || !('cause' in error)) {
+    return null
+  }
+  const { cause } = error
+  if (
+    typeof cause === 'object' &&
+    cause !== null &&
+    'message' in cause &&
+    typeof cause.message === 'string'
+  ) {
+    return cause.message
+  }
+  return null
+}
+
 function convertErrorToExecutionFailure(error: unknown): ExecutionFailure {
   if (error instanceof ErrorToReport) {
     return {
@@ -56,14 +72,11 @@ function convertErrorToExecutionFailure(error: unknown): ExecutionFailure {
       detail: error.detail,
     }
   }
-  if (SignerError.isSignerError(error)) {
-    const reasonCode = REASON_CODE_BY_SIGNER_ERROR_CODE[error.code]
-    try {
-      const { message, detail } = error.getErrorDetail()
-      return { reasonCode, message, detail: detail ?? null }
-    } catch {
-      // `getErrorDetail` throws on a root it can't stringify.
-      return { reasonCode, message: getErrorMessage(error), detail: null }
+  if (error instanceof WalletPortError) {
+    return {
+      reasonCode: REASON_CODE_BY_WALLET_PORT_ERROR_TYPE[error.type],
+      message: error.message,
+      detail: getCauseMessage(error),
     }
   }
   return {
@@ -85,23 +98,9 @@ function getFailureReportReason(
   error: unknown,
   failure: ExecutionFailure,
 ): string {
-  if (
-    failure.reasonCode !== 'USER_REJECT' &&
-    typeof error === 'object' &&
-    error !== null &&
-    'cause' in error
-  ) {
-    const { cause } = error
-    if (
-      typeof cause === 'object' &&
-      cause !== null &&
-      'message' in cause &&
-      typeof cause.message === 'string'
-    ) {
-      return cause.message
-    }
-  }
-  return failure.detail || ''
+  const causeMessage =
+    failure.reasonCode === 'USER_REJECT' ? null : getCauseMessage(error)
+  return causeMessage ?? (failure.detail || '')
 }
 
 // Not awaited: a failed report changes nothing.
@@ -168,9 +167,8 @@ export function failExecution(
   transactionId: string | null,
 ): void {
   const failure = convertErrorToExecutionFailure(error)
-  // Rango is told only of an `ErrorToReport` or a `SignerError`; any other is stored and announced.
   const shouldReportToRango =
-    error instanceof ErrorToReport || SignerError.isSignerError(error)
+    error instanceof ErrorToReport || error instanceof WalletPortError
   storeExecutionFailure(
     actions,
     failure,
