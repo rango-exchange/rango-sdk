@@ -14,11 +14,7 @@ import {
 } from '@hub3js/core'
 import { fromAny } from '@total-typescript/shoehorn'
 import { IDBFactory } from 'fake-indexeddb'
-import {
-  DefaultSignerFactory,
-  SignerErrorCode,
-  TransactionType,
-} from 'rango-types'
+import { DefaultSignerFactory, TransactionType } from 'rango-types'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 
 import {
@@ -29,6 +25,7 @@ import {
   evmBlockchains,
   EXECUTION_OPTIONS,
   expectPrerequisiteFailed,
+  expectWalletPortError,
   historyOf,
   httpClient,
   resetHttpClient,
@@ -243,6 +240,28 @@ function signedApprove(fields: Partial<TronTransaction>): TronTransaction {
   return tronTx({ isApprovalTx: true, txID: 'approve-tx', ...fields })
 }
 
+// Each method that reads the hub3 provider, called with a valid request.
+const providerReadingCalls: [
+  string,
+  (adapter: Sdk.TronWallet) => Promise<unknown>,
+][] = [
+  ['getAccount', async (adapter) => adapter.getAccount()],
+  ['signAndSend', async (adapter) => adapter.signAndSend({ tx: tronTx() })],
+  [
+    'getAllowance',
+    async (adapter) => adapter.getAllowance({ prerequisite: tronApprove() }),
+  ],
+  [
+    'buildTransaction',
+    async (adapter) =>
+      adapter.buildTransaction({ prerequisite: tronApprove() }),
+  ],
+  [
+    'getTransactionInfo',
+    async (adapter) => adapter.getTransactionInfo({ hash: APPROVE_HASH }),
+  ],
+]
+
 let factory = new IDBFactory()
 
 describe('hub3TronAdapter', () => {
@@ -315,7 +334,7 @@ describe('hub3TronAdapter', () => {
     ])
   })
 
-  test('hub3’s user-rejected error, thrown by the signer, fails the Execution USER_REJECT and reports it', async () => {
+  test('hub3’s user-rejected error, thrown by the signer, fails the Execution USER_REJECT and reports it, with hub3’s message as the detail', async () => {
     const error = new Hub3Error(
       'PROVIDER_USER_REJECTED_REQUEST',
       'The wallet said no.',
@@ -330,12 +349,12 @@ describe('hub3TronAdapter', () => {
     expect(view?._storage.failure).toEqual({
       reasonCode: 'USER_REJECT',
       message: 'User rejected the transaction',
-      detail: 'User rejected the transaction',
+      detail: 'The wallet said no.',
     })
     expect(httpClient.reportFailure).toHaveBeenCalledWith(
       expect.objectContaining({
         eventType: 'USER_REJECT',
-        reason: 'User rejected the transaction',
+        reason: 'The wallet said no.',
       }),
     )
   })
@@ -563,7 +582,7 @@ describe('hub3TronAdapter', () => {
     ],
     ['a contract that is `null`', { ...RAW_DATA, contract: [null] }],
   ])(
-    '`buildTransaction` rejects a `raw_data` that is %s',
+    '`buildTransaction` rejects a `raw_data` that is %s as a WalletPortError UNEXPECTED',
     async (_, rawData) => {
       const adapter = hub3TronAdapter(
         buildProvider(
@@ -571,9 +590,17 @@ describe('hub3TronAdapter', () => {
         ),
       )
 
-      await expect(
-        adapter.buildTransaction({ prerequisite: tronApprove() }),
-      ).rejects.toThrow('is not a Tron transaction')
+      const rejection = await adapter
+        .buildTransaction({ prerequisite: tronApprove() })
+        .catch((error: unknown) => error)
+
+      expectWalletPortError(rejection, {
+        type: 'UNEXPECTED',
+        message: 'Unexpected error',
+        cause: expect.objectContaining({
+          message: expect.stringContaining('is not a Tron transaction'),
+        }),
+      })
     },
   )
 
@@ -588,7 +615,7 @@ describe('hub3TronAdapter', () => {
     expect(wallet.infoReads).toEqual(['approve-tx'])
   })
 
-  test('`getAllowance`, `buildTransaction` and `getTransactionInfo` reject with the hub3 namespace’s own error, not a SignerError', async () => {
+  test('`getAllowance`, `buildTransaction` and `getTransactionInfo` reject hub3’s user-rejected error as a WalletPortError 4001 whose cause is the original', async () => {
     const error = new Hub3Error(
       'PROVIDER_USER_REJECTED_REQUEST',
       'The wallet said no.',
@@ -611,13 +638,16 @@ describe('hub3TronAdapter', () => {
         .catch((error: unknown) => error),
     ])
 
-    expect(rejections).toEqual([error, error, error])
     for (const rejection of rejections) {
-      expect(rejection).toBe(error)
+      expectWalletPortError(rejection, {
+        type: 4001,
+        message: 'User rejected the transaction',
+        cause: error,
+      })
     }
   })
 
-  test('a sign while the provider has no connected account rejects as a SignerError UNEXPECTED_BEHAVIOUR, without asking the signer', async () => {
+  test('a sign while the provider has no connected account rejects as a WalletPortError UNEXPECTED, without asking the signer', async () => {
     const { signer, signAndSendTx } = buildSigner()
     const adapter = hub3TronAdapter(
       buildProvider(
@@ -629,11 +659,33 @@ describe('hub3TronAdapter', () => {
       .signAndSend({ tx: tronTx() })
       .catch((error: unknown) => error)
 
-    expect(rejection).toMatchObject({
-      code: SignerErrorCode.UNEXPECTED_BEHAVIOUR,
+    expectWalletPortError(rejection, {
+      type: 'UNEXPECTED',
+      message: 'Unexpected error',
     })
     expect(signAndSendTx).not.toHaveBeenCalled()
   })
+
+  test.each(providerReadingCalls)(
+    '`%s` rejects as a WalletPortError UNEXPECTED whose cause is what the provider’s `get` throws',
+    async (_, call) => {
+      const error = new Error('The provider broke.')
+      const provider = buildProvider(buildWallet())
+      vi.spyOn(provider, 'get').mockImplementation(() => {
+        throw error
+      })
+
+      const rejection: unknown = await call(hub3TronAdapter(provider)).catch(
+        (error: unknown) => error,
+      )
+
+      expectWalletPortError(rejection, {
+        type: 'UNEXPECTED',
+        message: 'Unexpected error',
+        cause: error,
+      })
+    },
+  )
 
   test('a provider without a `tron` hub3 namespace does not compile', () => {
     const provider = new ProviderBuilder('evm-only', { store: createStore() })

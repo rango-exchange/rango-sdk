@@ -14,12 +14,7 @@ import {
 } from '@hub3js/core'
 import { IDBFactory } from 'fake-indexeddb'
 import * as LegacySdk from 'rango-sdk'
-import {
-  DefaultSignerFactory,
-  SignerError,
-  SignerErrorCode,
-  TransactionType,
-} from 'rango-types'
+import { DefaultSignerFactory, TransactionType } from 'rango-types'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 
 import {
@@ -29,6 +24,7 @@ import {
   createExecutionClient,
   createTxResponse,
   EXECUTION_OPTIONS,
+  expectWalletPortError,
   historyOf,
   httpClient,
   resetHttpClient,
@@ -200,6 +196,18 @@ async function expectFailedOnNoWallet(
     detail: null,
   })
 }
+
+// Each method that reads the hub3 provider, called with a valid request.
+const providerReadingCalls: [
+  string,
+  (adapter: Sdk.Bip122Wallet) => Promise<unknown>,
+][] = [
+  ['getAccount', async (adapter) => adapter.getAccount()],
+  [
+    'signAndSend',
+    async (adapter) => adapter.signAndSend({ tx: transfer('BTC', 'bc1from') }),
+  ],
+]
 
 let factory = new IDBFactory()
 
@@ -500,7 +508,7 @@ describe('hub3Bip122Adapter', () => {
       { accounts: [`bip122:${UNKNOWN_BLOCKCHAIN}:ltc1from`] },
     ],
   ])(
-    'the LTC adapter over a provider %s answers getAccount null, and its sign rejects as a SignerError UNEXPECTED_BEHAVIOUR naming the blockchain, without asking the signer',
+    'the LTC adapter over a provider %s answers getAccount null, and its sign rejects as a WalletPortError UNEXPECTED naming the blockchain, without asking the signer',
     async (_, overrides) => {
       const { signer, signAndSendTx } = buildSigner('0xhash1')
       const adapter = hub3Bip122Adapter(
@@ -515,10 +523,10 @@ describe('hub3Bip122Adapter', () => {
         .signAndSend({ tx: transfer('LTC', 'ltc1from') })
         .catch((error: unknown) => error)
 
-      expect(rejection).toBeInstanceOf(SignerError)
-      expect(rejection).toMatchObject({
-        code: SignerErrorCode.UNEXPECTED_BEHAVIOUR,
-        root: new Error(
+      expectWalletPortError(rejection, {
+        type: 'UNEXPECTED',
+        message: 'Unexpected error',
+        cause: new Error(
           `The hub3 provider "${PROVIDER_ID}" has no connected "utxo" account on "LTC" to sign with.`,
         ),
       })
@@ -541,7 +549,7 @@ describe('hub3Bip122Adapter', () => {
     expect(second.signAndSendTx.mock.calls).toEqual([[tx, 'bc1from', null]])
   })
 
-  test('hub3’s user-rejected error, thrown by the signer, fails the Execution USER_REJECT and reports it', async () => {
+  test('hub3’s user-rejected error, thrown by the signer, fails the Execution USER_REJECT and reports it, with hub3’s message as the detail', async () => {
     const error = new Hub3Error(
       'PROVIDER_USER_REJECTED_REQUEST',
       'The wallet said no.',
@@ -561,15 +569,36 @@ describe('hub3Bip122Adapter', () => {
     expect(view?._storage.failure).toEqual({
       reasonCode: 'USER_REJECT',
       message: 'User rejected the transaction',
-      detail: 'User rejected the transaction',
+      detail: 'The wallet said no.',
     })
     expect(httpClient.reportFailure).toHaveBeenCalledWith(
       expect.objectContaining({
         eventType: 'USER_REJECT',
-        reason: 'User rejected the transaction',
+        reason: 'The wallet said no.',
       }),
     )
   })
+
+  test.each(providerReadingCalls)(
+    '`%s` rejects as a WalletPortError UNEXPECTED whose cause is what the provider’s `get` throws',
+    async (_, call) => {
+      const error = new Error('The provider broke.')
+      const provider = buildProvider(buildWallet())
+      vi.spyOn(provider, 'get').mockImplementation(() => {
+        throw error
+      })
+
+      const rejection: unknown = await call(
+        hub3Bip122Adapter(provider, 'BTC'),
+      ).catch((error: unknown) => error)
+
+      expectWalletPortError(rejection, {
+        type: 'UNEXPECTED',
+        message: 'Unexpected error',
+        cause: error,
+      })
+    },
+  )
 
   test('a provider without hub3’s `utxo` namespace does not compile', () => {
     const provider = new ProviderBuilder('bip122-key', { store: createStore() })

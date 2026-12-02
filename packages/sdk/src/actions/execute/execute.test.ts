@@ -9,7 +9,6 @@ import type {
 
 import * as FakeIndexedDB from 'fake-indexeddb'
 import * as LegacySdk from 'rango-sdk'
-import * as RangoTypes from 'rango-types'
 import {
   afterEach,
   beforeEach,
@@ -345,18 +344,13 @@ describe('the execution keys', () => {
     expectTypeOf<Sdk.CreateTransactionOptions>().not.toBeNever()
   })
 
-  test('exports the execution types, and TransactionType, SignerError and SignerErrorCode as values', async () => {
+  test('exports the execution types and TransactionType as a value, and neither SignerError nor WalletPortError', async () => {
     const sdk = await loadSdk()
 
     expect(sdk.TransactionType.EVM).toBe('EVM')
-    // A fresh module graph per test: the entry's rango-types is another copy, so these compare by behaviour.
-    expect(sdk.SignerErrorCode).toEqual(RangoTypes.SignerErrorCode)
-    const error = new sdk.SignerError(sdk.SignerErrorCode.SIGN_TX_ERROR)
-    expect(error).toBeInstanceOf(sdk.SignerError)
-    expect(RangoTypes.SignerError.isSignerError(error)).toBe(true)
-    expect(error.getErrorDetail().message).toBe('Error signing the transaction')
-    expectTypeOf<Sdk.SignerError>().toEqualTypeOf<RangoTypes.SignerError>()
-    expectTypeOf<Sdk.SignerErrorCode>().toEqualTypeOf<RangoTypes.SignerErrorCode>()
+    expect(sdk).not.toHaveProperty('SignerError')
+    expect(sdk).not.toHaveProperty('SignerErrorCode')
+    expect(sdk).not.toHaveProperty('WalletPortError')
     expectTypeOf<Sdk.Transaction>().toEqualTypeOf<Transaction>()
     expectTypeOf<Sdk.TransactionType>().toEqualTypeOf<TransactionType>()
     expectTypeOf<Sdk.TransactionPrerequisite>().toEqualTypeOf<TransactionPrerequisite>()

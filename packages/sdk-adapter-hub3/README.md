@@ -11,7 +11,7 @@ If your wallets run on hub3 (`@hub3js/*`), build the wallet your [`@rango-dev/sd
 yarn add @rango-dev/sdk-adapter-hub3 # or: npm install @rango-dev/sdk-adapter-hub3
 ```
 
-`@rango-dev/sdk`, `@hub3js/core` and `caip` are peer dependencies. The other `@hub3js/*` packages, `xrpl` and `@stellar/stellar-sdk` are optional peer dependencies: install the Install column of each adapter you import. Each import path loads only its own.
+`@rango-dev/sdk`, `@rango-dev/sdk-wallet-port-error`, `@hub3js/core` and `caip` are peer dependencies. The other `@hub3js/*` packages, `xrpl` and `@stellar/stellar-sdk` are optional peer dependencies: install the Install column of each adapter you import. Each import path loads only its own.
 
 | Namespace  | Import from                            | Adapter               | Reads the hub3 namespace | Install                                   |
 | ---------- | -------------------------------------- | --------------------- | ------------------------ | ----------------------------------------- |
@@ -93,7 +93,7 @@ const bip122 = hub3Bip122Adapter(provider, blockchain)
 
 - An adapter never connects: connect the wallet through hub3, or the **Execution** is `BLOCKED` `NOT_CONNECTED`.
 - An adapter stays bound to its provider. `getWallet` is called on every use, so to change wallets, answer new adapters from it.
-- A user rejection in the wallet fails with `REJECTED_BY_USER`.
+- Every method rejects only with a `WalletPortError` (from `@rango-dev/sdk-wallet-port-error`). A user rejection in the wallet is `4001`, a signer's `SignerError` keeps its meaning (such as `SIGN_TX_ERROR` or `SEND_TX_ERROR`), and anything else is `'UNEXPECTED'`, whose `cause` is the original error.
 - `bip122` answers the provider's account on the blockchain it was built for, which is `BTC`, `LTC`, `DOGE`, `BCH` or `ZCASH`. Answer each adapter for its own blockchain only: for another, its address doesn't match the **Route**'s, so the **Execution** is `BLOCKED` `ACCOUNT_MISMATCH` and nothing is signed.
 - `evm` adds a chain the wallet doesn't know, so the user may be asked to add the network.
-- Hyperliquid has no adapter of its own: answer `hub3EvmAdapter` for `evm` when `getWallet` is asked with the blockchain `HYPERLIQUID`. It signs Hyperliquid actions with the provider's EVM signer, which needs `signTypedData`, or the action fails with `UNEXPECTED_BEHAVIOUR`.
+- Hyperliquid has no adapter of its own: answer `hub3EvmAdapter` for `evm` when `getWallet` is asked with the blockchain `HYPERLIQUID`. It signs Hyperliquid actions with the provider's EVM signer, which needs `signTypedData`, or the action fails with `CLIENT_UNEXPECTED_BEHAVIOUR`.

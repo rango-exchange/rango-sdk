@@ -16,7 +16,6 @@ import { fromPartial } from '@total-typescript/shoehorn'
 import { IDBFactory } from 'fake-indexeddb'
 import {
   DefaultSignerFactory,
-  SignerError,
   SignerErrorCode,
   TransactionType,
 } from 'rango-types'
@@ -36,6 +35,7 @@ import {
   evmTx,
   EXECUTION_OPTIONS,
   expectPrerequisiteFailed,
+  expectWalletPortError,
   historyOf,
   httpClient,
   HYPERLIQUID_EXCHANGE_URL,
@@ -387,6 +387,34 @@ function getIsApprovalOfEachSignedTx(
   return signAndSendTx.mock.calls.map(([tx]) => tx.isApprovalTx)
 }
 
+// Each method that reads the hub3 provider, called with a valid request.
+const providerReadingCalls: [
+  string,
+  (adapter: Sdk.EvmWallet) => Promise<unknown>,
+][] = [
+  ['getAccount', async (adapter) => adapter.getAccount()],
+  ['getChainId', async (adapter) => adapter.getChainId()],
+  ['switchChain', async (adapter) => adapter.switchChain({ chainId: '0x38' })],
+  ['signAndSend', async (adapter) => adapter.signAndSend({ tx: evmTx() })],
+  ['wait', async (adapter) => adapter.wait?.({ hash: '0xhash1' })],
+  [
+    'getAllowance',
+    async (adapter) => adapter.getAllowance({ prerequisite: evmApprove() }),
+  ],
+  [
+    'getTransactionInfo',
+    async (adapter) => adapter.getTransactionInfo({ hash: APPROVE_HASH }),
+  ],
+  [
+    'signTypedData',
+    async (adapter) =>
+      adapter.signTypedData?.({
+        typedData: withdrawTypedData(),
+        chainId: SIGNATURE_CHAIN_ID,
+      }),
+  ],
+]
+
 let factory = new IDBFactory()
 
 describe('hub3EvmAdapter', () => {
@@ -555,6 +583,34 @@ describe('hub3EvmAdapter', () => {
     await expect(adapter.getChainId()).resolves.toBe('0x1')
   })
 
+  test.each(providerReadingCalls)(
+    '`%s` rejects as a WalletPortError UNEXPECTED whose cause is what the provider’s `get` throws',
+    async (_, call) => {
+      const error = new Error('The provider broke.')
+      const provider = buildProvider(
+        buildWallet({
+          signers: buildSigners(
+            buildWaitingSigner('0xhash1', '0xfinal').signer,
+          ),
+        }),
+      )
+      vi.spyOn(provider, 'get').mockImplementation(() => {
+        throw error
+      })
+      const adapter = hub3EvmAdapter(provider)
+
+      const rejection: unknown = await call(adapter).catch(
+        (error: unknown) => error,
+      )
+
+      expectWalletPortError(rejection, {
+        type: 'UNEXPECTED',
+        message: 'Unexpected error',
+        cause: error,
+      })
+    },
+  )
+
   test('a provider without an `evm` hub3 namespace does not compile', () => {
     const provider = new ProviderBuilder('no-evm', { store: createStore() })
       .config('metadata', { name: 'No EVM', icon: '', extensions: {} })
@@ -707,7 +763,7 @@ describe('hub3EvmAdapter', () => {
         return view
       }
 
-      test('that is a SignerError reaches the Execution failure with its own code, detail and cause', async () => {
+      test('that is a SignerError reaches the Execution failure with its own code and detail, and reports its detail', async () => {
         const error = signerError(
           SignerErrorCode.SEND_TX_ERROR,
           'Wallet said no',
@@ -724,7 +780,7 @@ describe('hub3EvmAdapter', () => {
         expect(httpClient.reportFailure).toHaveBeenCalledWith(
           expect.objectContaining({
             eventType: 'SEND_TX_FAILED',
-            reason: 'nonce too low',
+            reason: 'Wallet said no',
           }),
         )
       })
@@ -760,7 +816,7 @@ describe('hub3EvmAdapter', () => {
         },
       )
 
-      test('that is hub3’s user-rejected error fails the Execution USER_REJECT and reports it', async () => {
+      test('that is hub3’s user-rejected error fails the Execution USER_REJECT and reports it, with hub3’s message as the detail', async () => {
         const view = await runThrowing(
           new Hub3Error(
             'PROVIDER_USER_REJECTED_REQUEST',
@@ -771,12 +827,12 @@ describe('hub3EvmAdapter', () => {
         expect(view?._storage.failure).toEqual({
           reasonCode: 'USER_REJECT',
           message: 'User rejected the transaction',
-          detail: 'User rejected the transaction',
+          detail: 'The wallet said no.',
         })
         expect(httpClient.reportFailure).toHaveBeenCalledWith(
           expect.objectContaining({
             eventType: 'USER_REJECT',
-            reason: 'User rejected the transaction',
+            reason: 'The wallet said no.',
           }),
         )
       })
@@ -787,7 +843,7 @@ describe('hub3EvmAdapter', () => {
     ['an Error', new Error('RPC down')],
     ['a string', 'RPC down'],
   ])(
-    '%s thrown by the signer’s sign or wait rejects as a SignerError UNEXPECTED_BEHAVIOUR whose root and cause are the original',
+    '%s thrown by the signer’s sign or wait rejects as a WalletPortError UNEXPECTED whose cause is the original',
     async (_, error) => {
       const { signer, signAndSendTx, wait } = buildWaitingSigner(
         '0xhash1',
@@ -809,10 +865,9 @@ describe('hub3EvmAdapter', () => {
 
       expect(rejections).toHaveLength(2)
       for (const rejection of rejections) {
-        expect(rejection).toBeInstanceOf(SignerError)
-        expect(rejection).toMatchObject({
-          code: SignerErrorCode.UNEXPECTED_BEHAVIOUR,
-          root: error,
+        expectWalletPortError(rejection, {
+          type: 'UNEXPECTED',
+          message: 'Unexpected error',
           cause: error,
         })
       }
@@ -823,7 +878,7 @@ describe('hub3EvmAdapter', () => {
     ['no connected account', { accounts: [] }],
     ['an account but no connection', { connected: false }],
   ])(
-    'a sign while the provider has %s rejects as a SignerError UNEXPECTED_BEHAVIOUR, without asking the signer',
+    'a sign while the provider has %s rejects as a WalletPortError UNEXPECTED, without asking the signer',
     async (_, overrides) => {
       const { signer, signAndSendTx } = buildSigner('0xhash1')
       const adapter = hub3EvmAdapter(
@@ -836,10 +891,10 @@ describe('hub3EvmAdapter', () => {
         .signAndSend({ tx: evmTx() })
         .catch((error: unknown) => error)
 
-      expect(rejection).toBeInstanceOf(SignerError)
-      expect(rejection).toMatchObject({
-        code: SignerErrorCode.UNEXPECTED_BEHAVIOUR,
-        root: new Error(
+      expectWalletPortError(rejection, {
+        type: 'UNEXPECTED',
+        message: 'Unexpected error',
+        cause: new Error(
           `The hub3 provider "${PROVIDER_ID}" has no connected "evm" account to sign with.`,
         ),
       })
@@ -1043,7 +1098,7 @@ describe('hub3EvmAdapter', () => {
     })
   })
 
-  test('`getAllowance` and `getTransactionInfo` reject with the hub3 namespace’s own error, not a SignerError', async () => {
+  test('`getAllowance` and `getTransactionInfo` reject hub3’s user-rejected error as a WalletPortError 4001 whose cause is the original', async () => {
     const error = new Hub3Error(
       'PROVIDER_USER_REJECTED_REQUEST',
       'The wallet said no.',
@@ -1061,11 +1116,17 @@ describe('hub3EvmAdapter', () => {
         .catch((error: unknown) => error),
     ])
 
-    expect(rejections[0]).toBe(error)
-    expect(rejections[1]).toBe(error)
+    expect(rejections).toHaveLength(2)
+    for (const rejection of rejections) {
+      expectWalletPortError(rejection, {
+        type: 4001,
+        message: 'User rejected the transaction',
+        cause: error,
+      })
+    }
   })
 
-  test('`buildTransaction` takes the blockchain from the Prerequisite, builds without switching the network or looking up a signer, and a build error keeps its own form', async () => {
+  test('`buildTransaction` takes the blockchain from the Prerequisite, builds without switching the network or looking up a signer, and a build error rejects as a WalletPortError UNEXPECTED whose cause is the build error', async () => {
     const wallet = buildWallet()
     const getSigner = vi.spyOn(wallet.signers, 'getSigner')
     const adapter = hub3EvmAdapter(buildProvider(wallet))
@@ -1084,7 +1145,11 @@ describe('hub3EvmAdapter', () => {
       from: '0xfrom',
       to: '0xtoken',
     })
-    expect(rejection).toBeInstanceOf(SyntaxError)
+    expectWalletPortError(rejection, {
+      type: 'UNEXPECTED',
+      message: 'Unexpected error',
+      cause: expect.any(SyntaxError),
+    })
     expect(getSigner).not.toHaveBeenCalled()
     expect(wallet.connects).toEqual([])
   })
@@ -1127,7 +1192,7 @@ describe('hub3EvmAdapter', () => {
     ).resolves.toBe('pending')
   })
 
-  test('`getTransactionInfo` rethrows any other error, also one whose `cause` chain never names a missing receipt', async () => {
+  test('`getTransactionInfo` rejects any other error, also one whose `cause` chain never names a missing receipt, as a WalletPortError UNEXPECTED whose cause is that error', async () => {
     const plain = new Error('node down')
     const chained = new Error('outer', { cause: new Error('inner') })
     const adapter = hub3EvmAdapter(
@@ -1140,8 +1205,16 @@ describe('hub3EvmAdapter', () => {
         .catch((error: unknown) => error)
     const rejections = [await read(), await read()]
 
-    expect(rejections[0]).toBe(plain)
-    expect(rejections[1]).toBe(chained)
+    expectWalletPortError(rejections[0], {
+      type: 'UNEXPECTED',
+      message: 'Unexpected error',
+      cause: plain,
+    })
+    expectWalletPortError(rejections[1], {
+      type: 'UNEXPECTED',
+      message: 'Unexpected error',
+      cause: chained,
+    })
   })
 
   describe('a Hyperliquid action', () => {
@@ -1296,7 +1369,7 @@ describe('hub3EvmAdapter', () => {
       ['no connected account', { accounts: [] }],
       ['an account but no connection', { connected: false }],
     ])(
-      'while the provider has %s rejects as a SignerError UNEXPECTED_BEHAVIOUR, without asking the signer',
+      'while the provider has %s rejects as a WalletPortError UNEXPECTED, without asking the signer',
       async (_, overrides) => {
         const { signer, signTypedData } = buildTypedDataSigner()
         const adapter = hub3EvmAdapter(
@@ -1312,10 +1385,10 @@ describe('hub3EvmAdapter', () => {
           .signTypedData?.(request())
           .catch((error: unknown) => error)
 
-        expect(rejection).toBeInstanceOf(SignerError)
-        expect(rejection).toMatchObject({
-          code: SignerErrorCode.UNEXPECTED_BEHAVIOUR,
-          root: new Error(
+        expectWalletPortError(rejection, {
+          type: 'UNEXPECTED',
+          message: 'Unexpected error',
+          cause: new Error(
             `The hub3 provider "${PROVIDER_ID}" has no connected "evm" account to sign with.`,
           ),
         })
@@ -1323,7 +1396,7 @@ describe('hub3EvmAdapter', () => {
       },
     )
 
-    test('with a signer without `signTypedData` rejects with its own SignerError UNEXPECTED_BEHAVIOUR, not a wrapped throw, and fails a Hyperliquid run CLIENT_UNEXPECTED_BEHAVIOUR', async () => {
+    test('with a signer without `signTypedData` rejects with its own WalletPortError 4200, not a wrapped throw, and fails a Hyperliquid run CLIENT_UNEXPECTED_BEHAVIOUR', async () => {
       const hyperliquid = stubHyperliquid()
       const signer: GenericSigner<EvmTransaction> = {
         signMessage: async () => '',
@@ -1336,13 +1409,12 @@ describe('hub3EvmAdapter', () => {
         .signTypedData?.(request())
         .catch((error: unknown) => error)
 
-      expect(rejection).toBeInstanceOf(SignerError)
-      // A wrapped throw would carry the thrown error as its root; this one is the adapter's own.
-      expect(rejection).toMatchObject({
-        code: SignerErrorCode.UNEXPECTED_BEHAVIOUR,
-        root: undefined,
-        cause: undefined,
+      expectWalletPortError(rejection, {
+        type: 4200,
+        message: 'The wallet’s EVM signer cannot sign typed data.',
       })
+      // A wrapped throw would carry the thrown error as its cause; this one is the adapter's own.
+      expect(rejection).not.toHaveProperty('cause')
       const client = await executeWithdrawRouteWith(wallet)
       const view = await historyOf(client)
       expect(view?._queue.status).toBe('FAILED')
@@ -1384,7 +1456,7 @@ describe('hub3EvmAdapter', () => {
         })
       })
 
-      test('hub3’s user-rejected error fails the Execution USER_REJECT and reports it', async () => {
+      test('hub3’s user-rejected error fails the Execution USER_REJECT and reports it, with hub3’s message as the detail', async () => {
         const view = await runThrowing(
           new Hub3Error(
             'PROVIDER_USER_REJECTED_REQUEST',
@@ -1395,12 +1467,12 @@ describe('hub3EvmAdapter', () => {
         expect(view?._storage.failure).toEqual({
           reasonCode: 'USER_REJECT',
           message: 'User rejected the transaction',
-          detail: 'User rejected the transaction',
+          detail: 'The wallet said no.',
         })
         expect(httpClient.reportFailure).toHaveBeenCalledWith(
           expect.objectContaining({
             eventType: 'USER_REJECT',
-            reason: 'User rejected the transaction',
+            reason: 'The wallet said no.',
           }),
         )
       })
@@ -1417,7 +1489,7 @@ describe('hub3EvmAdapter', () => {
         ['an Error', new Error('RPC down')],
         ['a string', 'RPC down'],
       ])(
-        '%s rejects as a SignerError UNEXPECTED_BEHAVIOUR whose root and cause are the original',
+        '%s rejects as a WalletPortError UNEXPECTED whose cause is the original',
         async (_, error) => {
           const { signer, signTypedData } = buildTypedDataSigner()
           signTypedData.mockImplementation(async () => {
@@ -1433,16 +1505,15 @@ describe('hub3EvmAdapter', () => {
             .signTypedData?.(request())
             .catch((error: unknown) => error)
 
-          expect(rejection).toBeInstanceOf(SignerError)
-          expect(rejection).toMatchObject({
-            code: SignerErrorCode.UNEXPECTED_BEHAVIOUR,
-            root: error,
+          expectWalletPortError(rejection, {
+            type: 'UNEXPECTED',
+            message: 'Unexpected error',
             cause: error,
           })
         },
       )
 
-      test('hub3’s user-rejected error rejects as a SignerError REJECTED_BY_USER whose cause is the original', async () => {
+      test('hub3’s user-rejected error rejects as a WalletPortError 4001 whose cause is the original', async () => {
         const error = new Hub3Error(
           'PROVIDER_USER_REJECTED_REQUEST',
           'The wallet said no.',
@@ -1459,10 +1530,9 @@ describe('hub3EvmAdapter', () => {
           .signTypedData?.(request())
           .catch((error: unknown) => error)
 
-        expect(rejection).toBeInstanceOf(SignerError)
-        expect(rejection).toMatchObject({
-          code: SignerErrorCode.REJECTED_BY_USER,
-          root: undefined,
+        expectWalletPortError(rejection, {
+          type: 4001,
+          message: 'User rejected the transaction',
           cause: error,
         })
       })

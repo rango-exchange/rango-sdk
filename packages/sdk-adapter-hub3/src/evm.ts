@@ -4,9 +4,13 @@ import type { EvmWallet, SignAndSendResult } from '@rango-dev/sdk'
 import type { mainAPI } from 'rango-types'
 
 import { utils } from '@hub3js/evm'
-import { SignerError, SignerErrorCode, TransactionType } from 'rango-types'
+import {
+  WalletPortError,
+  WalletPortErrorTypes,
+} from '@rango-dev/sdk-wallet-port-error'
+import { TransactionType } from 'rango-types'
 
-import { tryRunAndRejectWithSignerError } from './errors.js'
+import { tryRunAndRejectWithWalletPortError } from './errors.js'
 import { findSigner, getFirstAccount, getNamespace } from './utils.js'
 
 export type EvmNamespaces = { evm: EvmActions }
@@ -21,18 +25,24 @@ const NAMESPACE_KEY = 'evm'
 export function hub3EvmAdapter(provider: EvmProvider): EvmWallet {
   return {
     async getAccount() {
-      return getFirstAccount(provider.get(NAMESPACE_KEY))
+      return tryRunAndRejectWithWalletPortError(async () => {
+        return getFirstAccount(provider.get(NAMESPACE_KEY))
+      })
     },
     async getChainId() {
-      return getNamespace(provider, NAMESPACE_KEY).getChainId()
+      return tryRunAndRejectWithWalletPortError(async () => {
+        return getNamespace(provider, NAMESPACE_KEY).getChainId()
+      })
     },
     async switchChain({ chainId, chain }) {
-      await getNamespace(provider, NAMESPACE_KEY).connect(
-        chain === undefined ? chainId : { chainId, ...chain },
-      )
+      return tryRunAndRejectWithWalletPortError(async () => {
+        await getNamespace(provider, NAMESPACE_KEY).connect(
+          chain === undefined ? chainId : { chainId, ...chain },
+        )
+      })
     },
     async signAndSend({ tx }) {
-      return tryRunAndRejectWithSignerError(async () => {
+      return tryRunAndRejectWithWalletPortError(async () => {
         const namespace = getNamespace(provider, NAMESPACE_KEY)
         const address = getFirstAccount(namespace)
         if (address === null) {
@@ -53,7 +63,7 @@ export function hub3EvmAdapter(provider: EvmProvider): EvmWallet {
       })
     },
     async wait({ hash, response }) {
-      return tryRunAndRejectWithSignerError(async () => {
+      return tryRunAndRejectWithWalletPortError(async () => {
         const signer = await findSigner<EvmNamespaces, mainAPI.EvmTransaction>(
           provider,
           TransactionType.EVM,
@@ -66,51 +76,57 @@ export function hub3EvmAdapter(provider: EvmProvider): EvmWallet {
       })
     },
     async getAllowance({ prerequisite }) {
-      return getNamespace(provider, NAMESPACE_KEY).getAllowance({
-        token: prerequisite.token,
-        owner: prerequisite.wallet,
-        spender: prerequisite.spender,
+      return tryRunAndRejectWithWalletPortError(async () => {
+        return getNamespace(provider, NAMESPACE_KEY).getAllowance({
+          token: prerequisite.token,
+          owner: prerequisite.wallet,
+          spender: prerequisite.spender,
+        })
       })
     },
     async buildTransaction({ prerequisite }) {
-      return {
-        type: TransactionType.EVM,
-        blockChain: prerequisite.blockChain,
-        from: prerequisite.wallet,
-        to: prerequisite.token,
-        data: utils.encodeApproveCallData(
-          prerequisite.spender,
-          prerequisite.amount,
-        ),
-        value: null,
-        nonce: null,
-        gasLimit: null,
-        gasPrice: null,
-        maxPriorityFeePerGas: null,
-        maxFeePerGas: null,
-        isApprovalTx: true,
-        prerequisites: [],
-      }
+      return tryRunAndRejectWithWalletPortError(async () => {
+        return {
+          type: TransactionType.EVM,
+          blockChain: prerequisite.blockChain,
+          from: prerequisite.wallet,
+          to: prerequisite.token,
+          data: utils.encodeApproveCallData(
+            prerequisite.spender,
+            prerequisite.amount,
+          ),
+          value: null,
+          nonce: null,
+          gasLimit: null,
+          gasPrice: null,
+          maxPriorityFeePerGas: null,
+          maxFeePerGas: null,
+          isApprovalTx: true,
+          prerequisites: [],
+        }
+      })
     },
     async getTransactionInfo({ hash }) {
-      const prefixedHash: `0x${string}` = hash.startsWith('0x')
-        ? `0x${hash.slice(2)}`
-        : `0x${hash}`
-      try {
-        const { status } = await getNamespace(
-          provider,
-          NAMESPACE_KEY,
-        ).getTransactionReceipt({ hash: prefixedHash })
-        return status === 'reverted' ? 'failed' : 'success'
-      } catch (error) {
-        if (isReceiptNotFound(error)) {
-          return 'pending'
+      return tryRunAndRejectWithWalletPortError(async () => {
+        const prefixedHash: `0x${string}` = hash.startsWith('0x')
+          ? `0x${hash.slice(2)}`
+          : `0x${hash}`
+        try {
+          const { status } = await getNamespace(
+            provider,
+            NAMESPACE_KEY,
+          ).getTransactionReceipt({ hash: prefixedHash })
+          return status === 'reverted' ? 'failed' : 'success'
+        } catch (error) {
+          if (isReceiptNotFound(error)) {
+            return 'pending'
+          }
+          throw error
         }
-        throw error
-      }
+      })
     },
     async signTypedData({ typedData, chainId }) {
-      return tryRunAndRejectWithSignerError(async () => {
+      return tryRunAndRejectWithWalletPortError(async () => {
         const namespace = getNamespace(provider, NAMESPACE_KEY)
         // The request carries no swap wallet; hub3's EVM signer signs with the active account anyway.
         const address = getFirstAccount(namespace)
@@ -124,8 +140,8 @@ export function hub3EvmAdapter(provider: EvmProvider): EvmWallet {
           TransactionType.EVM,
         )
         if (signer.signTypedData === undefined) {
-          throw new SignerError(
-            SignerErrorCode.UNEXPECTED_BEHAVIOUR,
+          throw new WalletPortError(
+            WalletPortErrorTypes.EIP1193.UNSUPPORTED_METHOD,
             'The wallet’s EVM signer cannot sign typed data.',
           )
         }

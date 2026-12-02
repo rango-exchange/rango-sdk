@@ -1,10 +1,11 @@
 // Shared support for the SDK's tests: the hoisted `httpClient` mock, `loadSdk()`, fixture builders and the SdkError assertion. Test-only: not published.
 import type * as Sdk from '../src/mod.js'
 import type { LegacyClient } from '../src/types.js'
+import type { WalletPortErrorType } from '@rango-dev/sdk-wallet-port-error'
 import type { Mock } from 'vitest'
 
+import { WalletPortError } from '@rango-dev/sdk-wallet-port-error'
 import * as LegacySdk from 'rango-sdk'
-import { SignerError, SignerErrorCode } from 'rango-types'
 import { expect, vi } from 'vitest'
 
 /*
@@ -454,16 +455,17 @@ export function signsOf(
   )
 }
 
-/*
- * What a signer rejects with: a real `SignerError` with `code`, its default message, `detail` as its root, so
- * `getErrorDetail()` answers it (but for `REJECTED_BY_USER`, which drops it), and `cause`.
- */
-export function signerError(
-  code: SignerErrorCode,
-  detail = 'Wallet said no',
+// What a WalletPort method rejects with: a real `WalletPortError` of `type`, with `message` and `cause`.
+export function walletPortError(
+  type: WalletPortErrorType,
+  message = 'Wallet said no',
   cause?: unknown,
-): SignerError {
-  return new SignerError(code, undefined, detail, undefined, cause)
+): WalletPortError {
+  return new WalletPortError(
+    type,
+    message,
+    cause === undefined ? {} : { cause },
+  )
 }
 
 /*
@@ -479,7 +481,7 @@ export function portRejections(
     detail: null,
   }
   return [
-    ['a SignerError', signerError(SignerErrorCode.SIGN_TX_ERROR), failure],
+    ['a WalletPortError', walletPortError('SIGN_TX_ERROR'), failure],
     ['a plain Error', new Error('RPC down'), failure],
     ['null', new Rejection(null), failure],
   ]

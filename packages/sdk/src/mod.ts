@@ -81,5 +81,5 @@ export type {
   SwapResult,
   Transaction,
 } from 'rango-sdk'
-export { SignerError, SignerErrorCode, TransactionType } from 'rango-types'
+export { TransactionType } from 'rango-types'
 export type { APIErrorCode, TransactionPrerequisite } from 'rango-types'

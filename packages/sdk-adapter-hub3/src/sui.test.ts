@@ -14,12 +14,7 @@ import {
 } from '@hub3js/core'
 import { IDBFactory } from 'fake-indexeddb'
 import * as LegacySdk from 'rango-sdk'
-import {
-  DefaultSignerFactory,
-  SignerError,
-  SignerErrorCode,
-  TransactionType,
-} from 'rango-types'
+import { DefaultSignerFactory, TransactionType } from 'rango-types'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 
 import {
@@ -29,6 +24,7 @@ import {
   createExecutionClient,
   createTxResponse,
   EXECUTION_OPTIONS,
+  expectWalletPortError,
   historyOf,
   httpClient,
   resetHttpClient,
@@ -118,13 +114,17 @@ const SUI_TX: Extract<Transaction, { type: TransactionType.SUI }> = {
 }
 
 // The namespace's state is set once the provider is built, as that is what gives the namespace its store.
-function suiAdapter(wallet: Wallet): Sdk.SuiWallet {
+function suiProvider(wallet: Wallet) {
   const namespace = new NamespaceBuilder<SuiActions>('sui', PROVIDER_ID)
     .action('connect', recordConnect(wallet))
     .build()
   const provider = providerBuilder(wallet).add('sui', namespace).build()
   connect(namespace, wallet)
-  return hub3SuiAdapter(provider)
+  return provider
+}
+
+function suiAdapter(wallet: Wallet): Sdk.SuiWallet {
+  return hub3SuiAdapter(suiProvider(wallet))
 }
 
 const CASE: Case = {
@@ -189,6 +189,15 @@ async function start(
   await settle()
   return client
 }
+
+// Each method that reads the hub3 provider, called with a valid request.
+const providerReadingCalls: [
+  string,
+  (adapter: Sdk.SuiWallet) => Promise<unknown>,
+][] = [
+  ['getAccount', async (adapter) => adapter.getAccount()],
+  ['signAndSend', async (adapter) => adapter.signAndSend({ tx: SUI_TX })],
+]
 
 let factory = new IDBFactory()
 
@@ -279,7 +288,7 @@ describe('hub3SuiAdapter', () => {
     expect(second.signAndSendTx.mock.calls).toEqual([[tx, address, null]])
   })
 
-  test('hub3’s user-rejected error, thrown by the signer, fails the Execution USER_REJECT and reports it', async () => {
+  test('hub3’s user-rejected error, thrown by the signer, fails the Execution USER_REJECT and reports it, with hub3’s message as the detail', async () => {
     const error = new Hub3Error(
       'PROVIDER_USER_REJECTED_REQUEST',
       'The wallet said no.',
@@ -297,12 +306,12 @@ describe('hub3SuiAdapter', () => {
     expect(view?._storage.failure).toEqual({
       reasonCode: 'USER_REJECT',
       message: 'User rejected the transaction',
-      detail: 'User rejected the transaction',
+      detail: 'The wallet said no.',
     })
     expect(httpClient.reportFailure).toHaveBeenCalledWith(
       expect.objectContaining({
         eventType: 'USER_REJECT',
-        reason: 'User rejected the transaction',
+        reason: 'The wallet said no.',
       }),
     )
   })
@@ -346,18 +355,38 @@ describe('hub3SuiAdapter', () => {
     ['no connected account', { accounts: [] }],
     ['an account but no connection', { connected: false }],
   ])(
-    'a sign while the provider has %s rejects as a SignerError UNEXPECTED_BEHAVIOUR, without asking the signer',
+    'a sign while the provider has %s rejects as a WalletPortError UNEXPECTED, without asking the signer',
     async (_, overrides) => {
       const { signer, signAndSendTx } = buildSigner('0xhash1')
       const rejection: unknown = await signAlone(
         buildWallet({ ...overrides, signers: buildSigners(type, signer) }),
       ).catch((error: unknown) => error)
 
-      expect(rejection).toBeInstanceOf(SignerError)
-      expect(rejection).toMatchObject({
-        code: SignerErrorCode.UNEXPECTED_BEHAVIOUR,
+      expectWalletPortError(rejection, {
+        type: 'UNEXPECTED',
+        message: 'Unexpected error',
       })
       expect(signAndSendTx).not.toHaveBeenCalled()
+    },
+  )
+  test.each(providerReadingCalls)(
+    '`%s` rejects as a WalletPortError UNEXPECTED whose cause is what the provider’s `get` throws',
+    async (_, call) => {
+      const error = new Error('The provider broke.')
+      const provider = suiProvider(buildWallet())
+      vi.spyOn(provider, 'get').mockImplementation(() => {
+        throw error
+      })
+
+      const rejection: unknown = await call(hub3SuiAdapter(provider)).catch(
+        (error: unknown) => error,
+      )
+
+      expectWalletPortError(rejection, {
+        type: 'UNEXPECTED',
+        message: 'Unexpected error',
+        cause: error,
+      })
     },
   )
 })

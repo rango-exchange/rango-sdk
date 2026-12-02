@@ -2,10 +2,10 @@
 import 'fake-indexeddb/auto'
 
 import type * as Sdk from '../../mod.js'
+import type { WalletPortError } from '@rango-dev/sdk-wallet-port-error'
 
 import { IDBFactory } from 'fake-indexeddb'
 import * as LegacySdk from 'rango-sdk'
-import { type SignerError, SignerErrorCode } from 'rango-types'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 
 import {
@@ -31,11 +31,11 @@ import {
   scriptCreateTransaction,
   SELECTED_WALLETS,
   settle,
-  signerError,
   succeeded,
   swap,
   switchingNamespaces,
   viewOf,
+  walletPortError,
 } from '../../../tests/support.js'
 
 // A transfer of BTC from its own address, which no selected wallet holds.
@@ -74,9 +74,11 @@ function freshStart(): void {
   httpClient.reportFailure.mockResolvedValue(undefined)
 }
 
-// A sign rejection Rango is told of: a `SignerError`, stored `CALL_WALLET_FAILED` and reported with `SIGN_FAILED`.
-function signFailed(): SignerError {
-  return signerError(SignerErrorCode.SIGN_TX_ERROR, SIGN_FAILED)
+// A sign rejection Rango is told of: a `WalletPortError`, stored `CALL_WALLET_FAILED` and reported with `SIGN_FAILED`.
+function signFailed(): WalletPortError {
+  return walletPortError('SIGN_TX_ERROR', 'Error signing the transaction', {
+    message: SIGN_FAILED,
+  })
 }
 
 /*
@@ -199,11 +201,13 @@ describe('an Execution failure', () => {
     expect(events.map(nameOf)).not.toContain('route:succeeded')
   })
 
-  test('a signer error is stored by its code, with its detail reported as the reason', async () => {
+  test("a WalletPortError is stored by its type, with its cause's message as the detail and the reported reason", async () => {
     const port = recordingNamespaces()
     const { client } = await createExecutionClient(port)
     port.wallet.evm.signAndSend.mockRejectedValueOnce(
-      signerError(SignerErrorCode.SIGN_TX_ERROR, 'User said no'),
+      walletPortError('SIGN_TX_ERROR', 'Error signing the transaction', {
+        message: 'User said no',
+      }),
     )
     await confirmQuote(client)
 

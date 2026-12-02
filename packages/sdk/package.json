@@ -47,7 +47,11 @@
     "rango-sdk": "^0.6.0",
     "rango-types": "^0.6.0"
   },
+  "peerDependencies": {
+    "@rango-dev/sdk-wallet-port-error": "0.0.0"
+  },
   "devDependencies": {
+    "@rango-dev/sdk-wallet-port-error": "0.0.0",
     "fake-indexeddb": "^6.2.6",
     "vitest": "^4.1.5"
   },
