@@ -1,38 +1,50 @@
-import uuid from 'uuid-random'
-import {
-  MetaRequest,
-  MetaResponse,
+import type {
   BestRouteRequest,
   BestRouteResponse,
+  BlockchainMeta,
   CheckApprovalResponse,
   CheckTxStatusRequest,
-  TransactionStatusResponse,
-  CreateTransactionRequest,
-  CreateTransactionResponse,
-  ReportTransactionRequest,
-  WalletDetailsResponse,
-  RequestOptions,
-  BlockchainMeta,
   CompactMetaResponse,
   CompactToken,
-  Token,
-  MultiRouteRequest,
-  MultiRouteResponse,
-  ConfirmRouteResponse,
   ConfirmRouteRequest,
+  ConfirmRouteResponse,
+  CreateTransactionRequest,
+  CreateTransactionResponse,
   CustomTokenRequest,
   CustomTokenResponse,
-  TokenBalanceResponse,
-  TokenBalanceRequest,
-  SwapperMetaExtended,
+  MetaRequest,
+  MetaResponse,
   MultipleTokenBalanceRequest,
   MultipleTokenBalanceResponse,
+  MultiRouteRequest,
+  MultiRouteResponse,
+  ReportTransactionRequest,
+  RequestOptions,
   SearchCustomTokensRequest,
   SearchCustomTokensResponse,
+  SwapperMetaExtended,
+  Token,
+  TokenBalanceRequest,
+  TokenBalanceResponse,
+  TransactionStatusResponse,
+  WalletDetailsResponse,
 } from '../types'
-import axios, { AxiosInstance } from 'axios'
+import type { AxiosInstance } from 'axios'
+
+import axios from 'axios'
+import uuid from 'uuid-random'
 
 type WalletAddresses = { blockchain: string; address: string }[]
+
+export type RangoClientOptions = {
+  /**
+   * Whether browser requests to the API send cookies and HTTP auth cross-origin.
+   * Turning it on needs the server to answer with `Access-Control-Allow-Credentials: true`
+   * and an exact `Access-Control-Allow-Origin`. Has no effect in Node.js.
+   * Defaults to `false`.
+   */
+  withCredentials?: boolean
+}
 
 export class RangoClient {
   private readonly deviceId: string
@@ -40,7 +52,7 @@ export class RangoClient {
   private readonly apiUrl: string
   private readonly httpService: AxiosInstance
 
-  constructor(apiKey: string, apiUrl?: string) {
+  constructor(apiKey: string, apiUrl?: string, options?: RangoClientOptions) {
     this.apiUrl = apiUrl || 'https://api.rango.exchange'
     this.apiKey = apiKey
     try {
@@ -56,11 +68,12 @@ export class RangoClient {
       } else {
         this.deviceId = uuid()
       }
-    } catch (e) {
+    } catch {
       this.deviceId = uuid()
     }
     this.httpService = axios.create({
       baseURL: this.apiUrl,
+      withCredentials: options?.withCredentials,
     })
   }
 
