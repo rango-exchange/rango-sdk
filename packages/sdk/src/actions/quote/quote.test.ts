@@ -113,6 +113,24 @@ describe('quote', () => {
     ])
   })
 
+  test('sends maxLength from the req', async () => {
+    const client = await createClient()
+
+    await client.quote(ETH, USDC, '1', { req: { ...req, maxLength: 2 } })
+
+    expect(httpClient.getBestRoute.mock.lastCall).toStrictEqual([
+      {
+        ...req,
+        maxLength: 2,
+        from: ETH,
+        to: USDC,
+        amount: '1',
+        selectedWallets: {},
+      },
+      { signal: undefined },
+    ])
+  })
+
   test('sends only from, to, amount and no selected wallets when there are no options', async () => {
     const client = await createClient()
 
