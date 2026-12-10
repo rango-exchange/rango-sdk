@@ -58,7 +58,7 @@ const { data, metadata } = await client.quotes(
 )
 ```
 
-`req` (`QuotesReq`) takes the request's optional fields, such as `slippage`, swapper filters and the affiliate fields.
+`req` (`QuotesReq`) takes the request's optional fields, such as `slippage`, `maxLength` (the maximum number of steps in a route), swapper filters and the affiliate fields.
 
 `data` has one entry per server result, in its order; one bad **Quote** never fails the call. Each entry is `{ data, metadata }`: `data` is the **Quote** (`requestAmount`, `resultType` and `swaps`), and `metadata` holds its `requestId`, `warnings`, `scores`, `tags` and an optional `error`. An entry's `error` (the first of `NO_RESULT`, `BRIDGE_LIMIT` or `UNKNOWN_SLIPPAGE` that fails) is attached, not thrown: disable that **Quote**, since `confirm()` doesn't check it. The top-level `metadata` holds the call's `routeId`.
 

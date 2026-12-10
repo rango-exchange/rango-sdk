@@ -119,6 +119,17 @@ describe('quotes', () => {
     })
   })
 
+  test('sends maxLength from the req', async () => {
+    const { RangoClient } = await loadSdk()
+    const client = new RangoClient({
+      apiKey: 'test-key',
+    })
+
+    await client.quotes(ETH, USDC, '1', { req: { ...req, maxLength: 2 } })
+
+    expect(sentBody()).toEqual({ ...request, maxLength: 2 })
+  })
+
   test('sends from, to and amount alone when called without options', async () => {
     const { RangoClient } = await loadSdk()
     const client = new RangoClient({
