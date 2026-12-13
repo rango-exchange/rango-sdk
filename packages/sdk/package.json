@@ -43,6 +43,7 @@
   },
   "dependencies": {
     "@rango-dev/queue-manager-core": "0.0.0-experimental-5dd36df1-20261123",
+    "@rango-dev/sdk-wallet-port-error": "0.0.0",
     "bignumber.js": "^9.3.1",
     "rango-sdk": "^0.6.1-next.1",
     "rango-types": "^0.6.1-next.0"
