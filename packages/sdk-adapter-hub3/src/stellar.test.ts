@@ -160,7 +160,7 @@ function buildSigner() {
         tx.data.operationsXdrBase64[0] === 'payment-op'
           ? SWAP_HASH
           : TRUSTLINE_HASH
-      return { hash, response: { hash } }
+      return { hash }
     },
   )
   const signer: GenericSigner<StellarTx> = {

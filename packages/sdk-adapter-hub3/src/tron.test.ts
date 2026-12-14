@@ -115,7 +115,7 @@ function buildSigner() {
   const signAndSendTx = vi.fn<GenericSigner<TronTransaction>['signAndSendTx']>(
     async (tx) => {
       const hash = tx.isApprovalTx ? APPROVE_HASH : SWAP_HASH
-      return { hash, response: { hash } }
+      return { hash }
     },
   )
   const signer: GenericSigner<TronTransaction> = {

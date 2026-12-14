@@ -44,6 +44,10 @@ export function getFirstAccount(
   return getParsedAccounts(namespace)[0]?.address ?? null
 }
 
+export function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null
+}
+
 function parseAccountId(accountId: string): AccountId | null {
   try {
     return new AccountId(accountId)
@@ -101,8 +105,8 @@ export function buildSingleChainWallet<
           )
         }
         const signer = await findSigner<TNS, Tx>(provider, type)
-        const { hash, response } = await signer.signAndSendTx(tx, address, null)
-        return { hash, response }
+        const { hash } = await signer.signAndSendTx(tx, address, null)
+        return { hash }
       })
     },
   }

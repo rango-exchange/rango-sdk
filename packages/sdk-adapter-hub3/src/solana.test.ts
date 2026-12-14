@@ -155,7 +155,7 @@ const CHAINS = [chain(CASE.blockchain, [])]
 
 function buildSigner(hash: string) {
   const signAndSendTx = vi.fn<GenericSigner<Transaction>['signAndSendTx']>(
-    async () => ({ hash, response: { hash } }),
+    async () => ({ hash }),
   )
   const signer: GenericSigner<Transaction> = {
     signMessage: async () => '',
@@ -341,23 +341,6 @@ describe('hub3SolanaAdapter', () => {
       reasonCode: 'CLIENT_UNEXPECTED_BEHAVIOUR',
       message: 'Unexpected error',
       detail: 'RPC down',
-    })
-  })
-
-  test('a sign answers the signer’s hash and response as the SignAndSendResult', async () => {
-    const { signer, signAndSendTx } = buildSigner('0xhash1')
-    signAndSendTx.mockResolvedValue({
-      hash: '0xhash1',
-      response: { raw: 'from the wallet' },
-    })
-
-    const result = await signAlone(
-      buildWallet({ signers: buildSigners(type, signer) }),
-    )
-
-    expect(result).toEqual({
-      hash: '0xhash1',
-      response: { raw: 'from the wallet' },
     })
   })
 
