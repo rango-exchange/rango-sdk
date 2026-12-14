@@ -151,7 +151,7 @@ export const client = new RangoClient({
   apiKey: 'YOUR_API_KEY',
   execution: {
     getWallet,
-    persistor,
+    persistor: buildIndexedDBPersistor(),
     emitter: mitt<ExecutionEvents>(),
   },
 })
@@ -167,6 +167,16 @@ export const client = new RangoClient({
 ### Persistor
 
 The SDK keeps no **Executions** itself: the `persistor` keeps each **Execution** as a `PersistedExecution`, whose `storage` is the `ExecutionRecord` that [`history`](#history) reads. `update` must not reject: it isn't awaited.
+
+For IndexedDB, [`@rango-dev/sdk-persistor`](https://www.npmjs.com/package/@rango-dev/sdk-persistor)'s `buildIndexedDBPersistor()` returns a ready persistor:
+
+```ts
+import { buildIndexedDBPersistor } from '@rango-dev/sdk-persistor'
+
+const persistor = buildIndexedDBPersistor()
+```
+
+Any other `ExecutionPersistor` works as well.
 
 ### Wallet port
 
