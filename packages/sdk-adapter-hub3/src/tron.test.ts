@@ -166,10 +166,10 @@ async function next<T>(answers: (T | Error)[]): Promise<T> {
   return answer
 }
 
-// `built` as hub3 may answer it, without `raw_data_hex`, `visible` and `__payload__`. Removed at runtime, with no cast.
+// `built` as hub3 may answer it, without `visible` and `__payload__`. Removed at runtime, with no cast.
 function withoutOptionalFields(built: Built): Built {
   const bare = { ...built }
-  for (const key of ['raw_data_hex', 'visible', '__payload__']) {
+  for (const key of ['visible', '__payload__']) {
     Reflect.deleteProperty(bare, key)
   }
   return bare
@@ -438,7 +438,7 @@ describe('hub3TronAdapter', () => {
       )
     })
 
-    test('whose approve hub3 builds without `raw_data_hex`, `visible` and `__payload__` signs it with `null`, `false` and `{}` for them', async () => {
+    test('whose approve hub3 builds without `visible` and `__payload__` signs it with `false` and `{}` for them', async () => {
       const { signer, signAndSendTx } = buildSigner()
       const wallet = buildWallet({
         signers: buildSigners(signer),
@@ -451,7 +451,7 @@ describe('hub3TronAdapter', () => {
       expect(signAndSendTx.mock.calls[0]).toEqual([
         signedApprove({
           raw_data: RAW_DATA,
-          raw_data_hex: null,
+          raw_data_hex: '0a02abcd',
           visible: false,
           __payload__: {},
         }),
@@ -613,6 +613,29 @@ describe('hub3TronAdapter', () => {
       adapter.getTransactionInfo({ hash: 'approve-tx' }),
     ).resolves.toBe(info)
     expect(wallet.infoReads).toEqual(['approve-tx'])
+  })
+
+  test('`getTransactionInfo` reads hub3’s `getTransactionInfo` when the namespace has no `getUnconfirmedTransactionInfo`, as @hub3js/tron 0.3 does', async () => {
+    const info = { blockNumber: 3, receipt: { result: 'SUCCESS' } }
+    const reads: string[] = []
+    const namespace = new NamespaceBuilder<{
+      getTransactionInfo: (txID: string) => Promise<TronInfo>
+    }>('tron', PROVIDER_ID)
+      .action('getTransactionInfo', async (_context, txID) => {
+        reads.push(txID)
+        return info
+      })
+      .build()
+    const provider = new ProviderBuilder(PROVIDER_ID, { store: createStore() })
+      .config('metadata', { name: 'Test wallet', icon: '', extensions: {} })
+      .add('tron', namespace)
+      .build()
+    const adapter = hub3TronAdapter(fromAny(provider))
+
+    await expect(
+      adapter.getTransactionInfo({ hash: 'approve-tx' }),
+    ).resolves.toBe(info)
+    expect(reads).toEqual(['approve-tx'])
   })
 
   test('`getAllowance`, `buildTransaction` and `getTransactionInfo` reject hub3’s user-rejected error as a WalletPortError 4001 whose cause is the original', async () => {

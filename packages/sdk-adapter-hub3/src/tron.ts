@@ -12,6 +12,12 @@ type TronProvider = Provider<{ tron: TronActions }>
 
 const NAMESPACE_KEY = 'tron'
 
+type TronTxInfo = { blockNumber?: number; receipt?: { result?: string } }
+type ReadTronTxInfo = (txID: string) => Promise<TronTxInfo>
+type TronTxInfoReader =
+  | { getUnconfirmedTransactionInfo: ReadTronTxInfo }
+  | { getTransactionInfo: ReadTronTxInfo }
+
 export function hub3TronAdapter(provider: TronProvider): TronWallet {
   return {
     ...buildSingleChainWallet(provider, {
@@ -55,13 +61,24 @@ export function hub3TronAdapter(provider: TronProvider): TronWallet {
     // Passed on as hub3 answers it: the SDK decides whether the approve succeeded.
     async getTransactionInfo({ hash }) {
       return tryRunAndRejectWithWalletPortError(async () => {
-        return getNamespace(
-          provider,
-          NAMESPACE_KEY,
-        ).getUnconfirmedTransactionInfo(hash)
+        return readTxInfo(getNamespace(provider, NAMESPACE_KEY), hash)
       })
     },
   }
+}
+
+/*
+ * In hub3 1.x `getTransactionInfo` reads the slow solidity node, so `getUnconfirmedTransactionInfo` is preferred. An `in`
+ * check: hub3's namespace proxy answers `get` for any action name, `has` only for registered ones.
+ * TODO(hub3): drop the @hub3js/tron 0.3 `getTransactionInfo` fallback once rango-client ships hub3 1.x.
+ */
+async function readTxInfo(
+  namespace: TronTxInfoReader,
+  hash: string,
+): Promise<TronTxInfo> {
+  return 'getUnconfirmedTransactionInfo' in namespace
+    ? namespace.getUnconfirmedTransactionInfo(hash)
+    : namespace.getTransactionInfo(hash)
 }
 
 // hub3 types `raw_data` as `unknown`, so it's checked here, then passed on as the same object so no field is lost.

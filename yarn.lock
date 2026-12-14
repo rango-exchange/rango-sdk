@@ -5252,6 +5252,11 @@ rango-types@^0.1.69:
   resolved "https://registry.yarnpkg.com/rango-types/-/rango-types-0.1.99.tgz#e8122d5c6040b1a86a1321f2a5b2f4c43e41294f"
   integrity sha512-TAcJ0mgLXQb9VWSkzbBTjXzuo1jCG+YBQF7LZAA4jrPC+Gy9vel6JkrDcnlGP/g/8iRAGi6w6j2mFVELod7UNA==
 
+rango-types@^0.6.0:
+  version "0.6.0"
+  resolved "https://registry.yarnpkg.com/rango-types/-/rango-types-0.6.0.tgz#2049be2ee6272dbdd34fe8288d7ae81f068cbbff"
+  integrity sha512-BWCinnZTNh/QeA7bWHNX8soY1MhJ7DI1SLv3xTm4m7VaktNBNYeItv1iKDUdZEQ00yzu/wu+PN67TiarPWqhxA==
+
 rangutopia@^0.3.1:
   version "0.3.1"
   resolved "https://registry.yarnpkg.com/rangutopia/-/rangutopia-0.3.1.tgz#1eb90a8f03bb9346648028bd8e8e1b7c25a88032"
