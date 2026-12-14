@@ -8,7 +8,7 @@
   },
   "type": "module",
   "dependencies": {
-    "rango-sdk-basic": "^0.6.0",
+    "rango-sdk-basic": "^0.6.1-next.0",
     "@rango-dev/signer-starknet": "^0.30.0",
     "starknet": "^6.11.0"
   },
