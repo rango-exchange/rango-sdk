@@ -42,7 +42,7 @@
     "format": "prettier --write './**/*.{js,jsx,ts,tsx,css,md,json}' --config ../../.prettierrc.json --ignore-path ../../.prettierignore"
   },
   "dependencies": {
-    "@rango-dev/queue-manager-core": "0.0.0-experimental-5dd36df1-20261123",
+    "@rango-dev/queue-manager-core": "0.0.0-experimental-e3ea8bc1-20261207",
     "@rango-dev/sdk-wallet-port-error": "^0.1.0",
     "bignumber.js": "^9.3.1",
     "rango-sdk": "^0.7.0",
@@ -50,6 +50,7 @@
   },
   "devDependencies": {
     "fake-indexeddb": "^6.2.6",
+    "idb": "^8.0.3",
     "vitest": "^4.1.5"
   },
   "publishConfig": {

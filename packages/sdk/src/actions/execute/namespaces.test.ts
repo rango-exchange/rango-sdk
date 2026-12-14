@@ -35,6 +35,7 @@ import {
   historyOf,
   httpClient,
   httpError,
+  indexedDBPersistor,
   loadSdk,
   nameOf,
   onEthAndBsc,
@@ -162,7 +163,11 @@ async function connectingClient(
   const { emitter, events } = recordingEmitter()
   const client = new RangoClient({
     apiKey: 'test-key',
-    execution: { emitter, getWallet: ({ namespace }) => wallets()[namespace] },
+    execution: {
+      emitter,
+      getWallet: ({ namespace }) => wallets()[namespace],
+      persistor: indexedDBPersistor(),
+    },
   })
   return { client, events }
 }

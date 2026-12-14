@@ -5,6 +5,8 @@ import type { WalletPortErrorType } from '@rango-dev/sdk-wallet-port-error'
 import type { Mock } from 'vitest'
 
 import { WalletPortError } from '@rango-dev/sdk-wallet-port-error'
+import * as FakeIndexedDB from 'fake-indexeddb'
+import { openDB } from 'idb'
 import * as LegacySdk from 'rango-sdk'
 import { expect, vi } from 'vitest'
 
@@ -607,6 +609,91 @@ export async function openQueues(on: IDBFactory): Promise<IDBDatabase> {
   return done(request)
 }
 
+/*
+ * idb checks its values against the IDB* classes on `globalThis`, which Node lacks. Only the classes are set: a test
+ * still picks the database with `globalThis.indexedDB`, and Node still has no `indexedDB` until one does.
+ */
+for (const [name, value] of Object.entries(FakeIndexedDB)) {
+  if (name.startsWith('IDB') && !(name in globalThis)) {
+    Reflect.set(globalThis, name, value)
+  }
+}
+
+/*
+ * The Host's persistor over IndexedDB, keeping each Execution in the `queues` store of the `queues-manager` database
+ * that `openQueues` reads. It opens `globalThis.indexedDB` on its first call, so a test can set the factory after
+ * building the client.
+ */
+export function indexedDBPersistor(): Sdk.ExecutionPersistor {
+  type Schema = {
+    queues: { key: string; value: Sdk.PersistedExecution }
+  }
+  let opened: ReturnType<typeof openDB<Schema>> | undefined
+  const db = async () => {
+    opened ??= openDB<Schema>('queues-manager', 1, {
+      upgrade(database) {
+        database.createObjectStore('queues', { keyPath: 'id' })
+      },
+    })
+    return opened
+  }
+  return {
+    async add(_id, data) {
+      await (await db()).add('queues', data)
+    },
+    async update(id, data) {
+      const database = await db()
+      const existing = await database.get('queues', id)
+      if (existing !== undefined) {
+        await database.put('queues', { ...existing, ...data })
+      }
+    },
+    async delete(id) {
+      await (await db()).delete('queues', id)
+    },
+    async getAll() {
+      return (await db()).getAll('queues')
+    },
+  }
+}
+
+/*
+ * The Host's persistor in memory, with the Executions it holds in `rows` and every call it got, its arguments cloned,
+ * in `calls`.
+ */
+export function memoryPersistor(): Sdk.ExecutionPersistor & {
+  rows: Map<string, Sdk.PersistedExecution>
+  calls: [keyof Sdk.ExecutionPersistor, ...unknown[]][]
+} {
+  const rows = new Map<string, Sdk.PersistedExecution>()
+  const calls: [keyof Sdk.ExecutionPersistor, ...unknown[]][] = []
+  return {
+    rows,
+    calls,
+    async add(id, data) {
+      calls.push(['add', id, structuredClone(data)])
+      if (!rows.has(id)) {
+        rows.set(id, structuredClone(data))
+      }
+    },
+    async update(id, data) {
+      calls.push(['update', id, structuredClone(data)])
+      const existing = rows.get(id)
+      if (existing !== undefined) {
+        rows.set(id, { ...existing, ...structuredClone(data) })
+      }
+    },
+    async delete(id) {
+      calls.push(['delete', id])
+      rows.delete(id)
+    },
+    async getAll() {
+      calls.push(['getAll'])
+      return [...rows.values()].map((row) => structuredClone(row))
+    },
+  }
+}
+
 // A page reload: a fresh module graph and `httpClient` mock on this database, so the next client loads what the last stored.
 export function reloadOn(on: IDBFactory): void {
   vi.resetModules()
@@ -876,6 +963,8 @@ export type ExecutionClientOptions = {
   // The emitter in place of the recording one, or `null` to build with no emitter.
   emitter?: Sdk.Emitter<Sdk.ExecutionEvents> | null
   pauseOnStart?: boolean
+  // The persistor in place of a fresh `indexedDBPersistor()`.
+  persistor?: Sdk.ExecutionPersistor
 }
 
 type ExecutionClient<P extends NamespacePort> = {
@@ -938,8 +1027,8 @@ function getWalletOf(
 
 /*
  * A client with `execution.getWallet` answering from this namespace port, by default a recording one, and a
- * recording emitter unless `options` replaces it, with these `options` (such as `pauseOnStart`), whose blockchain list
- * holds these blockchains. The port is returned as given, so its mocks keep their types; `events` and `all` stay empty
+ * recording emitter and an `indexedDBPersistor()` unless `options` replaces them, with these `options` (such as
+ * `pauseOnStart`), whose blockchain list holds these blockchains. The port is returned as given, so its mocks keep their types; `events` and `all` stay empty
  * when the emitter is replaced. The only way the tests build a client with a wallet.
  */
 export async function createExecutionClient(
@@ -955,7 +1044,7 @@ export async function createExecutionClient<P extends NamespacePort>(
 export async function createExecutionClient(
   port: NamespacePort = recordingNamespaces(),
   chains: readonly LegacySdk.BlockchainMeta[] = evmBlockchains,
-  { emitter, ...options }: ExecutionClientOptions = {},
+  { emitter, persistor, ...options }: ExecutionClientOptions = {},
 ) {
   const { RangoClient } = await loadSdk()
   httpClient.getBlockchains.mockResolvedValue([...chains])
@@ -966,6 +1055,7 @@ export async function createExecutionClient(
     execution: {
       getWallet: getWalletOf(port, queries),
       ...(emitter === null ? {} : { emitter: emitter ?? recording.emitter }),
+      persistor: persistor ?? indexedDBPersistor(),
       ...options,
     },
   })
