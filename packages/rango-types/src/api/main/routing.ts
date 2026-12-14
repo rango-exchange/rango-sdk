@@ -243,11 +243,7 @@ export type MultiRouteSimulationResult = {
 /** The best route request body for multi-routing */
 export type MultiRouteRequest = Omit<
   BestRouteRequest,
-  | 'selectedWallets'
-  | 'destination'
-  | 'checkPrerequisites'
-  | 'forceExecution'
-  | 'maxLength'
+  'selectedWallets' | 'destination' | 'checkPrerequisites' | 'forceExecution'
 >
 
 /** The best route response for multi-routing, if the results field is empty, it means that no route is found */

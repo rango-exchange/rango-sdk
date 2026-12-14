@@ -3,7 +3,6 @@
   "version": "1.0.0",
   "private": true,
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1",
     "build": "echo \"No need for a build. \"",
     "clean": "echo \"No need for a clean. \""
   },
@@ -11,7 +10,7 @@
   "dependencies": {
     "bitcoinjs-lib": "^6.1.7",
     "ecpair": "^3.0.0",
-    "rango-sdk-basic": "^0.6.0",
+    "rango-sdk-basic": "^0.6.1-next.0",
     "tiny-secp256k1": "^2.2.3"
   },
   "devDependencies": {
