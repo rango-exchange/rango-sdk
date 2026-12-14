@@ -8,7 +8,7 @@
   },
   "type": "module",
   "dependencies": {
-    "rango-sdk": "^0.6.1-next.1",
+    "rango-sdk": "^0.7.0",
     "bitcoinjs-lib": "^6.1.7",
     "ecpair": "^3.0.0",
     "tiny-secp256k1": "^2.2.3"

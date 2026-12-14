@@ -1,6 +1,6 @@
 {
   "name": "@rango-dev/sdk",
-  "version": "0.0.1-next.5",
+  "version": "0.1.0",
   "description": "Rango Exchange SDK",
   "license": "GPL-3.0",
   "author": "rango.exchange",
@@ -43,10 +43,10 @@
   },
   "dependencies": {
     "@rango-dev/queue-manager-core": "0.0.0-experimental-5dd36df1-20261123",
-    "@rango-dev/sdk-wallet-port-error": "^0.0.1-next.0",
+    "@rango-dev/sdk-wallet-port-error": "^0.1.0",
     "bignumber.js": "^9.3.1",
-    "rango-sdk": "^0.6.1-next.1",
-    "rango-types": "^0.6.1-next.0"
+    "rango-sdk": "^0.7.0",
+    "rango-types": "^0.7.0"
   },
   "devDependencies": {
     "fake-indexeddb": "^6.2.6",
