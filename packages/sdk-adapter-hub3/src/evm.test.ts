@@ -4,8 +4,8 @@ import 'fake-indexeddb/auto'
 import type { AllowanceParams, EvmActions } from '@hub3js/evm'
 import type * as Sdk from '@rango-dev/sdk'
 import type * as LegacySdk from 'rango-sdk'
-import type { GenericSigner, mainAPI, SignerFactory } from 'rango-types'
 import type { TransactionReceipt } from 'viem'
+import type { Mock } from 'vitest'
 
 import {
   createStore,
@@ -15,11 +15,7 @@ import {
 } from '@hub3js/core'
 import { fromPartial } from '@total-typescript/shoehorn'
 import { IDBFactory } from 'fake-indexeddb'
-import {
-  DefaultSignerFactory,
-  SignerErrorCode,
-  TransactionType,
-} from 'rango-types'
+import { SignerError, SignerErrorCode } from 'rango-types'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 
 import {
@@ -62,10 +58,9 @@ import {
 import { hub3EvmAdapter } from './evm.js'
 
 type Hex = `0x${string}`
-type EvmTransaction = mainAPI.EvmTransaction
 type AddChain = Exclude<Parameters<EvmActions['connect']>[0], string>
-type Wait = NonNullable<GenericSigner<EvmTransaction>['wait']>
-type SignTypedData = NonNullable<GenericSigner<EvmTransaction>['signTypedData']>
+// What viem's `sendTransaction` is asked to send.
+type SentRequest = Record<string, unknown> & { to?: unknown }
 
 const PROVIDER_ID = 'test-wallet'
 const BSC_DESCRIPTION = {
@@ -73,7 +68,7 @@ const BSC_DESCRIPTION = {
   rpcUrls: ['https://bsc.example'],
   blockExplorerUrls: ['https://bscscan.example'],
 }
-// The Blockchain list with an explorer on ETH, so a stored hash gets a link unless it is provisional.
+// The Blockchain list with an explorer on ETH, so a stored hash gets a link.
 const SCAN = 'https://scan.test/tx'
 const LINKED_CHAINS = [linkedChain(evmChain('ETH', '0x1'), SCAN)]
 // How often the SDK polls an approve's receipt, and reads the allowance once the approve is proved.
@@ -81,6 +76,8 @@ const POLL_INTERVAL_MS = 5_000
 const ALLOWANCE_READ_INTERVAL_MS = 3_000
 const APPROVE_HASH = '0xapprove'
 const SWAP_HASH = '0xhash1'
+// The contract `evmTx()` calls, so a sent request to another address is an approve.
+const SWAP_CONTRACT = '0xcontract'
 // The ERC-20 approve calldata for spender 0xAbC0000000000000000000000000000000000123 and amount 1000000.
 const APPROVE_CALLDATA =
   '0x095ea7b3000000000000000000000000abc000000000000000000000000000000000012300000000000000000000000000000000000000000000000000000000000f4240'
@@ -114,8 +111,11 @@ const HYPERLIQUID_ACCOUNTS = [
 const WRONG_CHAIN_ID = '0x1'
 // The hash the Hyperliquid explorer lists the posted action under.
 const HYPERLIQUID_HASH = '0xhyperhash'
+const HYPERLIQUID_PRIMARY_TYPE = 'HyperliquidTransaction:Withdraw'
 // The `v` a signature ending in 1c is posted as.
 const V_ODD = 28
+// The hex characters of one byte, trimmed off a signature to give it the wrong length.
+const BYTE_HEX_LENGTH = 2
 const SIGNATURE = signatureWith('1c')
 const HYPERLIQUID_NOT_CONNECTED: Sdk.BlockReason = {
   reason: 'NOT_CONNECTED',
@@ -123,75 +123,30 @@ const HYPERLIQUID_NOT_CONNECTED: Sdk.BlockReason = {
 }
 
 /*
- * What the stubbed hub3 wallet holds and was asked. `chainId` and `signers` are read on each call. `connect` moves the
- * wallet to the chain it is given, unless `isStuck`. `allowances` and `receipts` answer each read with the next one,
- * then the last one; an Error rejects.
+ * What the stubbed hub3 wallet holds and was asked. `chainId`, a hex string or a number, is read on each call,
+ * synchronously when `isChainIdSync`, and a `chainIdError` is thrown instead. `connect` moves the wallet to the chain it
+ * is given, unless `isStuck`. `allowances` and `receipts` answer each read with the next one, then the last one; an Error rejects. The
+ * viem actions are spies; a `null` one is not registered on the namespace.
  */
 type Wallet = {
   connected: boolean
   accounts: string[] | null
-  chainId: Hex
+  chainId: Hex | number
+  isChainIdSync: boolean
+  chainIdError: Error | null
   isStuck: boolean
-  signers: SignerFactory
   connects: (string | AddChain | undefined)[]
-  signerLookups: number
   allowances: (string | Error)[]
   receipts: (TransactionReceipt | Error)[]
   allowanceReads: AllowanceParams[]
   receiptReads: string[]
-}
-
-function buildSigner(hash: string) {
-  const signAndSendTx = vi.fn<GenericSigner<EvmTransaction>['signAndSendTx']>(
-    async () => ({ hash, response: { hash } }),
-  )
-  const signer: GenericSigner<EvmTransaction> = {
-    signMessage: async () => '',
-    signAndSendTx,
-  }
-  return { signer, signAndSendTx }
-}
-
-function buildWaitingSigner(
-  hash: string,
-  finalHash: string,
-  response: unknown = { hash },
-) {
-  const signAndSendTx = vi.fn<GenericSigner<EvmTransaction>['signAndSendTx']>(
-    async () => ({ hash, response }),
-  )
-  const wait = vi.fn<Wait>(async () => ({ hash: finalHash }))
-  const signer: GenericSigner<EvmTransaction> = {
-    signMessage: async () => '',
-    signAndSendTx,
-    wait,
-  }
-  return { signer, signAndSendTx, wait }
-}
-
-function buildTypedDataSigner(signature = SIGNATURE) {
-  const signTypedData = vi.fn<SignTypedData>(async () => signature)
-  const signer: GenericSigner<EvmTransaction> = {
-    signMessage: async () => '',
-    signAndSendTx: async () => {
-      throw new Error('signAndSendTx was used for a Hyperliquid action.')
-    },
-    signTypedData,
-  }
-  return { signer, signTypedData }
-}
-
-// A signer factory with `signer` registered for EVM, and a signer that must not be used for SOLANA.
-function buildSigners(signer: GenericSigner<EvmTransaction>): SignerFactory {
-  const signers = new DefaultSignerFactory()
-  signers.registerSigner(TransactionType.EVM, signer)
-  signers.registerSigner(TransactionType.SOLANA, {
-    signMessage: async () => '',
-    signAndSendTx: async () => {
-      throw new Error('The SOLANA signer was used for an EVM transaction.')
-    },
-  })
-  return signers
+  sendTransaction: Mock<(request: SentRequest) => Promise<string>>
+  waitForTransactionReceipt: Mock<
+    (params: { hash: Hex }) => Promise<TransactionReceipt>
+  >
+  getTransaction: Mock<(params: { hash: Hex }) => Promise<unknown>>
+  signTypedData: Mock<(params: unknown) => Promise<string>> | null
+  resolveTransactionHash: Mock<(hash: string) => Promise<string>> | null
 }
 
 function buildWallet(overrides: Partial<Wallet> = {}): Wallet {
@@ -199,14 +154,24 @@ function buildWallet(overrides: Partial<Wallet> = {}): Wallet {
     connected: true,
     accounts: ['eip155:1:0xfrom'],
     chainId: '0x1',
+    isChainIdSync: false,
+    chainIdError: null,
     isStuck: false,
-    signers: buildSigners(buildSigner('0xhash1').signer),
     connects: [],
-    signerLookups: 0,
     allowances: [UNLIMITED],
     receipts: [RECEIPT_SUCCESS],
     allowanceReads: [],
     receiptReads: [],
+    sendTransaction: vi.fn(async () => SWAP_HASH),
+    waitForTransactionReceipt: vi.fn(async ({ hash }) =>
+      fromPartial<TransactionReceipt>({
+        status: 'success',
+        transactionHash: hash,
+      }),
+    ),
+    getTransaction: vi.fn(async ({ hash }) => ({ hash })),
+    signTypedData: vi.fn(async () => SIGNATURE),
+    resolveTransactionHash: null,
     ...overrides,
   }
 }
@@ -227,18 +192,26 @@ async function next<T>(answers: (T | Error)[]): Promise<T> {
  * A real hub3 provider whose `evm` namespace is stubbed by `wallet`: its state holds `wallet`'s connection and
  * accounts, `getChainId` answers `wallet.chainId`, `connect` records its argument and moves `wallet` to that chain
  * unless it is stuck, and `getAllowance` and `getTransactionReceipt` record their argument and answer `wallet`'s next
- * allowance and receipt. Its `signers` metadata property answers `wallet.signers` and counts the lookups.
+ * allowance and receipt. The viem actions call `wallet`'s spies. It has no `signers` metadata.
  */
 function buildProvider(wallet: Wallet) {
-  const namespace = new NamespaceBuilder<EvmActions>('eip155', PROVIDER_ID)
-    .action('getChainId', async () => wallet.chainId)
+  const builder = new NamespaceBuilder<EvmActions>('eip155', PROVIDER_ID)
+    .action('getChainId', () => {
+      if (wallet.chainIdError !== null) {
+        throw wallet.chainIdError
+      }
+      // Ledger and Trezor answer synchronously.
+      return (
+        wallet.isChainIdSync ? wallet.chainId : Promise.resolve(wallet.chainId)
+      ) as never
+    })
     .action('connect', async (_context, chain) => {
       wallet.connects.push(chain)
       const chainId = typeof chain === 'object' ? chain.chainId : chain
       if (!wallet.isStuck && chainId?.startsWith('0x') === true) {
         wallet.chainId = `0x${chainId.slice(2)}`
       }
-      return { accounts: [], network: wallet.chainId }
+      return { accounts: [], network: String(wallet.chainId) }
     })
     .action('getAllowance', async (_context, params) => {
       wallet.allowanceReads.push(params)
@@ -248,24 +221,24 @@ function buildProvider(wallet: Wallet) {
       wallet.receiptReads.push(params.hash)
       return next<TransactionReceipt>(wallet.receipts)
     })
-    .build()
+  const viemActions = {
+    sendTransaction: wallet.sendTransaction,
+    waitForTransactionReceipt: wallet.waitForTransactionReceipt,
+    getTransaction: wallet.getTransaction,
+    signTypedData: wallet.signTypedData,
+    resolveTransactionHash: wallet.resolveTransactionHash,
+  }
+  for (const [name, action] of Object.entries(viemActions)) {
+    if (action !== null) {
+      builder.action(
+        name as never,
+        (async (_context: unknown, params: never) => action(params)) as never,
+      )
+    }
+  }
+  const namespace = builder.build()
   const provider = new ProviderBuilder(PROVIDER_ID, { store: createStore() })
-    .config('metadata', {
-      name: 'Test wallet',
-      icon: '',
-      extensions: {},
-      properties: [
-        {
-          name: 'signers',
-          value: {
-            getSigners: async () => {
-              wallet.signerLookups += 1
-              return wallet.signers
-            },
-          },
-        },
-      ],
-    })
+    .config('metadata', { name: 'Test wallet', icon: '', extensions: {} })
     .add('evm', namespace)
     .build()
   const [, setState] = namespace.state()
@@ -297,14 +270,24 @@ async function start(
   await settle()
 }
 
-// A signer that answers APPROVE_HASH for an approve and SWAP_HASH for the swap.
-function buildApprovingSigner() {
-  const { signer, signAndSendTx } = buildSigner(SWAP_HASH)
-  signAndSendTx.mockImplementation(async (tx) => {
-    const hash = tx.isApprovalTx ? APPROVE_HASH : SWAP_HASH
-    return { hash, response: { hash } }
+// The viem request `signAndSend` sends for `evmTx()`'s fields from `account`: no value, gas or nonce.
+function sentRequest(account: string, to = SWAP_CONTRACT, data = '0xdata') {
+  return { account, chain: null, to, data, value: BigInt(0) }
+}
+
+// Each request the namespace's `sendTransaction` was asked to send, in order.
+function getSentRequests(wallet: Wallet): SentRequest[] {
+  return wallet.sendTransaction.mock.calls.map(([request]) => request)
+}
+
+// A wallet whose `sendTransaction` answers APPROVE_HASH for an approve and SWAP_HASH for the swap.
+function buildApprovingWallet(overrides: Partial<Wallet> = {}): Wallet {
+  return buildWallet({
+    sendTransaction: vi.fn(async (request) =>
+      request.to === SWAP_CONTRACT ? SWAP_HASH : APPROVE_HASH,
+    ),
+    ...overrides,
   })
-  return { signer, signAndSendTx }
 }
 
 async function startApproving(
@@ -346,24 +329,38 @@ async function executeWithdrawRouteWith(
   return client
 }
 
-// A wallet on Hyperliquid's signature chain, holding the selected Hyperliquid wallet first, whose signer signs typed data.
+// A wallet on Hyperliquid's signature chain, holding the selected Hyperliquid wallet first, whose namespace signs typed data.
 function buildHyperliquidWallet(overrides: Partial<Wallet> = {}): Wallet {
   return buildWallet({
     accounts: HYPERLIQUID_ACCOUNTS,
     chainId: SIGNATURE_CHAIN_ID,
-    signers: buildSigners(buildTypedDataSigner().signer),
     ...overrides,
   })
 }
 
 // The typed data the SDK hands `signTypedData` for a withdraw3, as ethers takes it.
 function withdrawTypedData() {
-  const primaryType = 'HyperliquidTransaction:Withdraw'
-  const typedData = hyperliquidTypedData(primaryType)
+  const typedData = hyperliquidTypedData(HYPERLIQUID_PRIMARY_TYPE)
   return {
     domain: typedData.domain,
-    types: { [primaryType]: typedData.types[primaryType] },
+    types: {
+      [HYPERLIQUID_PRIMARY_TYPE]: typedData.types[HYPERLIQUID_PRIMARY_TYPE],
+    },
     value: typedData.message,
+  }
+}
+
+// What the namespace's `signTypedData` is asked to sign for a withdraw3, from `account`.
+function signedTypedData(account: string) {
+  const typedData = hyperliquidTypedData(HYPERLIQUID_PRIMARY_TYPE)
+  return {
+    domain: typedData.domain,
+    types: {
+      [HYPERLIQUID_PRIMARY_TYPE]: typedData.types[HYPERLIQUID_PRIMARY_TYPE],
+    },
+    primaryType: HYPERLIQUID_PRIMARY_TYPE,
+    message: typedData.message,
+    account,
   }
 }
 
@@ -382,11 +379,15 @@ function buildExplorerAnswerHoldingWithdraw(hash: Hex) {
   }
 }
 
-// Whether each transaction signed so far is an approve.
-function getIsApprovalOfEachSignedTx(
-  signAndSendTx: ReturnType<typeof buildApprovingSigner>['signAndSendTx'],
-): boolean[] {
-  return signAndSendTx.mock.calls.map(([tx]) => tx.isApprovalTx)
+// Whether each transaction sent so far is an approve.
+function getIsApprovalOfEachSentTx(wallet: Wallet): boolean[] {
+  return getSentRequests(wallet).map(({ to }) => to !== SWAP_CONTRACT)
+}
+
+// The message and detail a `SignerError` of `code` with the wallet message `detail` reaches the SDK with.
+function getSignerErrorDetail(code: SignerErrorCode, detail: string) {
+  const { message } = new SignerError(code, undefined, detail).getErrorDetail()
+  return { message, detail }
 }
 
 // Each method that reads the hub3 provider, called with a valid request.
@@ -438,9 +439,8 @@ describe('hub3EvmAdapter', () => {
     vi.restoreAllMocks()
   })
 
-  test('an EVM swap runs to success, signed by the EVM signer with the transaction’s `from` and the namespace’s chain ID', async () => {
-    const { signer, signAndSendTx } = buildSigner('0xhash1')
-    const wallet = buildWallet({ signers: buildSigners(signer) })
+  test('an EVM swap runs to success, sent through the namespace from the first account, and waited for on the step’s chain', async () => {
+    const wallet = buildWallet()
     const { client } = await createAdapterClient(wallet)
 
     await start(client)
@@ -448,7 +448,11 @@ describe('hub3EvmAdapter', () => {
     const view = await historyOf(client)
     expect(view?._queue.status).toBe('SUCCESS')
     expect(view?._storage.data).toEqual(buildExpectedRoute())
-    expect(signAndSendTx.mock.calls).toEqual([[evmTx(), '0xfrom', '0x1']])
+    expect(getSentRequests(wallet)).toEqual([sentRequest('0xfrom')])
+    expect(wallet.waitForTransactionReceipt).toHaveBeenCalledWith(
+      expect.objectContaining({ hash: SWAP_HASH }),
+    )
+    expect(wallet.getTransaction).not.toHaveBeenCalled()
     expect(wallet.connects).toEqual([])
     expect(httpClient.checkStatus).toHaveBeenCalledWith(
       expect.objectContaining({ step: 1, txId: '0xhash1' }),
@@ -459,30 +463,26 @@ describe('hub3EvmAdapter', () => {
     ['never connected', { connected: false, accounts: null }],
     ['connected with no accounts', { connected: true, accounts: [] }],
   ])(
-    'a provider %s Blocks the run NOT_CONNECTED, without signing',
+    'a provider %s Blocks the run NOT_CONNECTED, without sending',
     async (_, overrides) => {
-      const { signer, signAndSendTx } = buildSigner('0xhash1')
-      const { client } = await createAdapterClient(
-        buildWallet({ ...overrides, signers: buildSigners(signer) }),
-      )
+      const wallet = buildWallet(overrides)
+      const { client } = await createAdapterClient(wallet)
 
       await start(client)
 
       const view = await historyOf(client)
       expect(view?._queue.status).toBe('BLOCKED')
       expect(view?._queue.blocked).toEqual(NOT_CONNECTED)
-      expect(signAndSendTx).not.toHaveBeenCalled()
+      expect(wallet.sendTransaction).not.toHaveBeenCalled()
     },
   )
 
-  test('a run over two blockchains signs each Step with the adapter under its blockchain, without switching either', async () => {
-    const eth = buildSigner('0xhash1')
-    const bsc = buildSigner('0xhash2')
-    const ethWallet = buildWallet({ signers: buildSigners(eth.signer) })
+  test('a run over two blockchains sends each Step with the adapter under its blockchain, without switching either', async () => {
+    const ethWallet = buildWallet()
     const bscWallet = buildWallet({
       accounts: ['eip155:56:0xto'],
       chainId: '0x38',
-      signers: buildSigners(bsc.signer),
+      sendTransaction: vi.fn(async () => '0xhash2'),
     })
     const { client } = await createExecutionClient(
       {
@@ -501,13 +501,9 @@ describe('hub3EvmAdapter', () => {
 
     const view = await historyOf(client)
     expect(view?._queue.status).toBe('SUCCESS')
-    expect(eth.signAndSendTx.mock.calls).toEqual([[evmTx(), '0xfrom', '0x1']])
-    expect(bsc.signAndSendTx.mock.calls).toEqual([
-      [
-        evmTx({ blockChain: 'BSC', from: '0xto', data: '0xdata2' }),
-        '0xto',
-        '0x38',
-      ],
+    expect(getSentRequests(ethWallet)).toEqual([sentRequest('0xfrom')])
+    expect(getSentRequests(bscWallet)).toEqual([
+      sentRequest('0xto', SWAP_CONTRACT, '0xdata2'),
     ])
     expect(ethWallet.connects).toEqual([])
     expect(bscWallet.connects).toEqual([])
@@ -526,23 +522,21 @@ describe('hub3EvmAdapter', () => {
     },
   )
 
-  test('a provider with several accounts signs each Step from the first account hub3 holds at its sign, switches with the chain description, and uses the signer it holds at each sign', async () => {
-    const first = buildSigner('0xhash1')
-    const second = buildSigner('0xhash2')
+  test('a provider with several accounts sends each Step from the first account hub3 holds at its sign, and switches with the chain description', async () => {
     const wallet = buildWallet({
       accounts: ['eip155:1:0xfrom', 'eip155:1:0xother', 'eip155:1:0xto'],
     })
-    wallet.signers = buildSigners(first.signer)
     const provider = buildProvider(wallet)
     /*
-     * Once the first sign is done, the user switches to the second Step's account and the wallet registers a new
-     * signer. hub3 sorts the accounts it is given when it already holds some, so the wallet holds that one alone.
+     * Once the first sign is done, the user switches to the second Step's account. hub3 sorts the accounts it is
+     * given when it already holds some, so the wallet holds that one alone.
      */
-    first.signAndSendTx.mockImplementation(async () => {
-      provider.get('evm')?.state()[1]('accounts', ['eip155:1:0xto'])
-      wallet.signers = buildSigners(second.signer)
-      return { hash: '0xhash1' }
-    })
+    wallet.sendTransaction
+      .mockImplementationOnce(async () => {
+        provider.get('evm')?.state()[1]('accounts', ['eip155:1:0xto'])
+        return '0xhash1'
+      })
+      .mockImplementationOnce(async () => '0xhash2')
     const chains = [
       evmChain('ETH', '0x1'),
       describedChain(evmChain('BSC', '0x38'), BSC_DESCRIPTION),
@@ -559,13 +553,9 @@ describe('hub3EvmAdapter', () => {
 
     const view = await historyOf(client)
     expect(view?._queue.status).toBe('SUCCESS')
-    expect(first.signAndSendTx.mock.calls).toEqual([[evmTx(), '0xfrom', '0x1']])
-    expect(second.signAndSendTx.mock.calls).toEqual([
-      [
-        evmTx({ blockChain: 'BSC', from: '0xto', data: '0xdata2' }),
-        '0xto',
-        '0x38',
-      ],
+    expect(getSentRequests(wallet)).toEqual([
+      sentRequest('0xfrom'),
+      sentRequest('0xto', SWAP_CONTRACT, '0xdata2'),
     ])
     expect(wallet.connects).toEqual([
       {
@@ -590,13 +580,7 @@ describe('hub3EvmAdapter', () => {
     '`%s` rejects as a WalletPortError UNEXPECTED whose cause is what the provider’s `get` throws',
     async (_, call) => {
       const error = new Error('The provider broke.')
-      const provider = buildProvider(
-        buildWallet({
-          signers: buildSigners(
-            buildWaitingSigner('0xhash1', '0xfinal').signer,
-          ),
-        }),
-      )
+      const provider = buildProvider(buildWallet())
       vi.spyOn(provider, 'get').mockImplementation(() => {
         throw error
       })
@@ -632,64 +616,15 @@ describe('hub3EvmAdapter', () => {
     expect(() => hub3EvmAdapter(provider)).not.toThrow()
   })
 
-  test('a signer with `wait` is called with the hash, the namespace’s chain ID and no response, and the Transaction entry follows the hash it answers', async () => {
-    const { signer, wait } = buildWaitingSigner('0xhash1', '0xfinal')
-    const { client } = await createAdapterClient(
-      buildWallet({ signers: buildSigners(signer) }),
-    )
-
-    await start(client)
-
-    const view = await historyOf(client)
-    expect(view?._queue.status).toBe('SUCCESS')
-    expect(wait.mock.calls).toEqual([['0xhash1', '0x1', undefined]])
-    expect(
-      view?._storage.transactions.s1?.execution.result.walletResult,
-    ).toEqual({ hash: '0xfinal' })
-    expect(httpClient.checkStatus).toHaveBeenCalledWith(
-      expect.objectContaining({ step: 1, txId: '0xfinal' }),
-    )
-  })
-
-  test('`wait` is always defined, and with a signer that has none it answers the hash it was given', async () => {
-    const adapter = hub3EvmAdapter(buildProvider(buildWallet()))
-
-    await expect(
-      adapter.wait?.({
-        hash: '0xhash1',
+  test('the Transaction entry follows the hash the receipt wait answers, such as a replacement’s', async () => {
+    const wallet = buildWallet()
+    wallet.waitForTransactionReceipt.mockResolvedValue(
+      fromPartial<TransactionReceipt>({
+        status: 'success',
+        transactionHash: '0xfinal',
       }),
-    ).resolves.toEqual({ hash: '0xhash1' })
-  })
-
-  test('the signer is looked up again for the wait: one the wallet registers after the sign is the one that waits', async () => {
-    const first = buildWaitingSigner('0xhash1', '0xfirst')
-    const second = buildWaitingSigner('0xhash2', '0xsecond')
-    const wallet = buildWallet({ signers: buildSigners(first.signer) })
-    first.signAndSendTx.mockImplementation(async () => {
-      wallet.signers = buildSigners(second.signer)
-      return { hash: '0xhash1' }
-    })
-    const { client } = await createAdapterClient(wallet)
-
-    await start(client)
-
-    const view = await historyOf(client)
-    expect(view?._queue.status).toBe('SUCCESS')
-    expect(first.wait).not.toHaveBeenCalled()
-    expect(second.wait.mock.calls).toEqual([['0xhash1', '0x1', undefined]])
-    expect(
-      view?._storage.transactions.s1?.execution.result.walletResult,
-    ).toEqual({ hash: '0xsecond' })
-  })
-
-  test('a Safe response with `hashRequiringUpdate: true` makes the hash provisional: no link is stored for it, and the Transaction entry follows the hash `wait` answers', async () => {
-    const { signer } = buildWaitingSigner('0xsafe', '0xfinal', {
-      hashRequiringUpdate: true,
-    })
-    const { client } = await createAdapterClient(
-      buildWallet({ signers: buildSigners(signer) }),
-      LINKED_CHAINS,
     )
+    const { client } = await createAdapterClient(wallet, LINKED_CHAINS)
 
     await start(client)
 
@@ -699,132 +634,200 @@ describe('hub3EvmAdapter', () => {
       walletResult: { hash: '0xfinal' },
       checkResult: {
         outputAmount: '2990',
-        explorerUrl: [],
+        explorerUrl: [{ url: `${SCAN}/0xfinal`, description: 'Replaced Swap' }],
+        diagnosisUrl: null,
+      },
+    })
+    expect(httpClient.checkStatus).toHaveBeenCalledWith(
+      expect.objectContaining({ step: 1, txId: '0xfinal' }),
+    )
+  })
+
+  test('a Safe transaction hash is resolved to the on-chain hash, which the Transaction entry follows as the replaced swap', async () => {
+    const resolveTransactionHash = vi.fn(async () => '0xfinal')
+    const wallet = buildWallet({
+      sendTransaction: vi.fn(async () => '0xsafe'),
+      resolveTransactionHash,
+    })
+    const { client } = await createAdapterClient(wallet, LINKED_CHAINS)
+
+    await start(client)
+
+    const view = await historyOf(client)
+    expect(view?._queue.status).toBe('SUCCESS')
+    expect(resolveTransactionHash.mock.calls).toEqual([['0xsafe']])
+    expect(wallet.waitForTransactionReceipt).toHaveBeenCalledWith(
+      expect.objectContaining({ hash: '0xfinal' }),
+    )
+    expect(view?._storage.transactions.s1?.execution.result).toEqual({
+      walletResult: { hash: '0xfinal' },
+      checkResult: {
+        outputAmount: '2990',
+        explorerUrl: [{ url: `${SCAN}/0xfinal`, description: 'Replaced Swap' }],
         diagnosisUrl: null,
       },
     })
     expect(httpClient.checkStatus).toHaveBeenCalledWith(
       expect.objectContaining({ txId: '0xfinal' }),
     )
-    expect(httpClient.checkStatus).not.toHaveBeenCalledWith(
-      expect.objectContaining({ txId: '0xsafe' }),
-    )
   })
 
-  test.each<[string, unknown]>([
-    ['`hashRequiringUpdate: false`', { hashRequiringUpdate: false }],
-    ['`hashRequiringUpdate` as a string', { hashRequiringUpdate: 'true' }],
-    ['an object without the flag', { hash: '0xhash1' }],
-    ['a string', 'hashRequiringUpdate'],
-    ['`null`', null],
-    ['missing', undefined],
-  ])(
-    'a response that is %s leaves the hash final: its link is stored, then replaced by one for the hash `wait` answers',
-    async (_, response) => {
-      const { signer } = buildWaitingSigner('0xhash1', '0xfinal', response)
-      const { client } = await createAdapterClient(
-        buildWallet({ signers: buildSigners(signer) }),
-        LINKED_CHAINS,
+  describe('`signAndSend` and `wait`', () => {
+    test('`signAndSend` answers only the hash, and `wait` waits on the chain it is given without asking for the transaction', async () => {
+      const wallet = buildWallet()
+      const adapter = hub3EvmAdapter(buildProvider(wallet))
+
+      const sent = await adapter.signAndSend({ tx: evmTx() })
+      const waited = await adapter.wait?.({ ...sent, chainId: '0x1' })
+
+      expect(sent).toStrictEqual({ hash: SWAP_HASH })
+      expect(waited).toEqual({ hash: SWAP_HASH })
+      expect(wallet.waitForTransactionReceipt).toHaveBeenCalledTimes(1)
+      expect(wallet.getTransaction).not.toHaveBeenCalled()
+    })
+
+    test.each<[string, Partial<Wallet>]>([
+      ['answers a numeric chain ID', { chainId: 1 }],
+      [
+        'answers synchronously, as Ledger’s and Trezor’s do',
+        { isChainIdSync: true },
+      ],
+    ])(
+      '`wait` waits on the chain it is given when the wallet’s `getChainId` %s',
+      async (_, overrides) => {
+        const wallet = buildWallet(overrides)
+        const adapter = hub3EvmAdapter(buildProvider(wallet))
+
+        await expect(
+          adapter.wait?.({ hash: SWAP_HASH, chainId: '0x1' }),
+        ).resolves.toEqual({ hash: SWAP_HASH })
+        expect(wallet.waitForTransactionReceipt).toHaveBeenCalledTimes(1)
+        expect(wallet.getTransaction).not.toHaveBeenCalled()
+      },
+    )
+
+    test.each<[string, string | undefined]>([
+      ['no chain ID', undefined],
+      ['an empty chain ID', ''],
+      [
+        'a chain other than the wallet’s, as on a resume after it moved',
+        '0x38',
+      ],
+    ])(
+      '`wait` with %s answers the hash at once, without waiting',
+      async (_, chainId) => {
+        const wallet = buildWallet()
+        const adapter = hub3EvmAdapter(buildProvider(wallet))
+
+        await expect(
+          adapter.wait?.({ hash: SWAP_HASH, chainId }),
+        ).resolves.toEqual({ hash: SWAP_HASH })
+        expect(wallet.waitForTransactionReceipt).not.toHaveBeenCalled()
+        expect(wallet.getTransaction).not.toHaveBeenCalled()
+      },
+    )
+
+    test('`wait` over a provider without the `evm` namespace rejects as a WalletPortError UNEXPECTED', async () => {
+      const provider = buildProvider(buildWallet())
+      vi.spyOn(provider, 'get').mockReturnValue(undefined)
+      const adapter = hub3EvmAdapter(provider)
+
+      const rejection: unknown = await adapter
+        .wait?.({ hash: SWAP_HASH, chainId: '0x1' })
+        .catch((error: unknown) => error)
+
+      expectWalletPortError(rejection, {
+        type: 'UNEXPECTED',
+        message: 'Unexpected error',
+        metadata: {
+          detail: `The hub3 provider "${provider.id}" has no "evm" namespace.`,
+        },
+        cause: expect.any(Error),
+      })
+    })
+  })
+
+  describe('an error thrown by the namespace’s `sendTransaction`', () => {
+    async function runThrowing(error: unknown) {
+      const wallet = buildWallet()
+      wallet.sendTransaction.mockImplementation(async () => {
+        throw error
+      })
+      const { client } = await createAdapterClient(wallet)
+      await start(client)
+      const view = await historyOf(client)
+      expect(view?._queue.status).toBe('FAILED')
+      return view
+    }
+
+    test('that is a SignerError reaches the Execution failure with its own code and detail, and reports its detail', async () => {
+      const error = signerError(
+        SignerErrorCode.SEND_TX_ERROR,
+        'Wallet said no',
+        {
+          message: 'nonce too low',
+        },
       )
 
-      await start(client)
+      const view = await runThrowing(error)
 
-      const view = await historyOf(client)
-      expect(view?._queue.status).toBe('SUCCESS')
-      expect(view?._storage.transactions.s1?.execution.result).toEqual({
-        walletResult: { hash: '0xfinal' },
-        checkResult: {
-          outputAmount: '2990',
-          explorerUrl: [
-            { url: `${SCAN}/0xfinal`, description: 'Replaced Swap' },
-          ],
-          diagnosisUrl: null,
-        },
+      expect(view?._storage.failure).toEqual({
+        reasonCode: 'SEND_TX_FAILED',
+        message: error.message,
+        detail: 'Wallet said no',
       })
-    },
-  )
+      expect(httpClient.reportFailure).toHaveBeenCalledWith(
+        expect.objectContaining({
+          eventType: 'SEND_TX_FAILED',
+          reason: 'Wallet said no',
+        }),
+      )
+    })
 
-  describe.each<['signAndSend' | 'wait']>([['signAndSend'], ['wait']])(
-    'an error thrown by the signer’s %s',
-    (call) => {
-      async function runThrowing(error: unknown) {
-        const { signer, signAndSendTx, wait } = buildWaitingSigner(
-          '0xhash1',
-          '0xfinal',
-        )
-        const thrower = call === 'signAndSend' ? signAndSendTx : wait
-        thrower.mockImplementation(async () => {
-          throw error
-        })
-        const { client } = await createAdapterClient(
-          buildWallet({ signers: buildSigners(signer) }),
-        )
-        await start(client)
-        const view = await historyOf(client)
-        expect(view?._queue.status).toBe('FAILED')
-        return view
-      }
-
-      test('that is a SignerError reaches the Execution failure with its own code and detail, and reports its detail', async () => {
-        const error = signerError(
-          SignerErrorCode.SEND_TX_ERROR,
-          'Wallet said no',
-          { message: 'nonce too low' },
-        )
-
+    test.each<[string, unknown, string]>([
+      ['a plain Error', new Error('RPC down'), 'RPC down'],
+      ['a string', 'RPC down', 'RPC down'],
+      [
+        'another hub3 error',
+        new Hub3Error('PROVIDER_LOCKED', 'The wallet is locked.'),
+        'The wallet is locked.',
+      ],
+      [
+        'an Error named Hub3Error with no type',
+        Object.assign(new Error('Odd wallet'), { name: 'Hub3Error' }),
+        'Odd wallet',
+      ],
+    ])(
+      'that is %s fails the Execution SEND_TX_FAILED, with its message as the detail and the reported reason',
+      async (_, error, message) => {
         const view = await runThrowing(error)
 
         expect(view?._storage.failure).toEqual({
           reasonCode: 'SEND_TX_FAILED',
-          message: error.message,
-          detail: 'Wallet said no',
+          ...getSignerErrorDetail(SignerErrorCode.SEND_TX_ERROR, message),
         })
         expect(httpClient.reportFailure).toHaveBeenCalledWith(
           expect.objectContaining({
             eventType: 'SEND_TX_FAILED',
-            reason: 'Wallet said no',
+            reason: message,
           }),
         )
-      })
+      },
+    )
 
-      test.each<[string, Error, string]>([
-        ['a plain Error', new Error('RPC down'), 'RPC down'],
-        [
-          'another hub3 error',
-          new Hub3Error('PROVIDER_LOCKED', 'The wallet is locked.'),
-          'The wallet is locked.',
-        ],
-        [
-          'an Error named Hub3Error with no type',
-          Object.assign(new Error('Odd wallet'), { name: 'Hub3Error' }),
-          'Odd wallet',
-        ],
-      ])(
-        'that is %s fails the Execution CLIENT_UNEXPECTED_BEHAVIOUR, with its message as the detail and the reported reason',
-        async (_, error, message) => {
-          const view = await runThrowing(error)
-
-          expect(view?._storage.failure).toEqual({
-            reasonCode: 'CLIENT_UNEXPECTED_BEHAVIOUR',
-            message: 'Unexpected error',
-            detail: message,
-          })
-          expect(httpClient.reportFailure).toHaveBeenCalledWith(
-            expect.objectContaining({
-              eventType: 'CLIENT_UNEXPECTED_BEHAVIOUR',
-              reason: message,
-            }),
-          )
-        },
-      )
-
-      test('that is hub3’s user-rejected error fails the Execution USER_REJECT and reports it, with ‘User rejected the transaction’ as the detail', async () => {
-        const view = await runThrowing(
-          new Hub3Error(
-            'PROVIDER_USER_REJECTED_REQUEST',
-            'The wallet said no.',
-          ),
-        )
+    test.each<[string, unknown]>([
+      [
+        'hub3’s user-rejected error',
+        new Hub3Error('PROVIDER_USER_REJECTED_REQUEST', 'The wallet said no.'),
+      ],
+      [
+        'an EIP-1193 4001',
+        Object.assign(new Error('The request was denied.'), { code: 4001 }),
+      ],
+    ])(
+      'that is %s fails the Execution USER_REJECT and reports it, with ‘User rejected the transaction’ as the detail',
+      async (_, error) => {
+        const view = await runThrowing(error)
 
         expect(view?._storage.failure).toEqual({
           reasonCode: 'USER_REJECT',
@@ -837,57 +840,97 @@ describe('hub3EvmAdapter', () => {
             reason: 'User rejected the transaction',
           }),
         )
-      })
-    },
-  )
+      },
+    )
 
-  test.each<[string, unknown]>([
-    ['an Error', new Error('RPC down')],
-    ['a string', 'RPC down'],
-  ])(
-    '%s thrown by the signer’s sign or wait rejects as a WalletPortError UNEXPECTED whose cause is the original',
-    async (_, error) => {
-      const { signer, signAndSendTx, wait } = buildWaitingSigner(
-        '0xhash1',
-        '0xfinal',
-      )
-      const throwError = async (): Promise<never> => {
-        throw error
-      }
-      signAndSendTx.mockImplementation(throwError)
-      wait.mockImplementation(throwError)
-      const adapter = hub3EvmAdapter(
-        buildProvider(buildWallet({ signers: buildSigners(signer) })),
-      )
+    test.each<[string, unknown]>([
+      ['an Error', new Error('RPC down')],
+      ['a string', 'RPC down'],
+    ])(
+      'that is %s rejects `signAndSend` as a WalletPortError SEND_TX_ERROR with its message as the detail, whose cause is the original',
+      async (_, error) => {
+        const wallet = buildWallet()
+        wallet.sendTransaction.mockRejectedValue(error)
+        const adapter = hub3EvmAdapter(buildProvider(wallet))
 
-      const rejections = await Promise.all([
-        adapter.signAndSend({ tx: evmTx() }).catch((error: unknown) => error),
-        adapter.wait?.({ hash: '0xhash1' }).catch((error: unknown) => error),
-      ])
+        const rejection: unknown = await adapter
+          .signAndSend({ tx: evmTx() })
+          .catch((error: unknown) => error)
 
-      expect(rejections).toHaveLength(2)
-      for (const rejection of rejections) {
+        const { message, detail } = getSignerErrorDetail(
+          SignerErrorCode.SEND_TX_ERROR,
+          'RPC down',
+        )
         expectWalletPortError(rejection, {
-          type: 'UNEXPECTED',
-          message: 'Unexpected error',
+          type: 'SEND_TX_ERROR',
+          message,
+          metadata: { detail },
           cause: error,
         })
-      }
-    },
-  )
+      },
+    )
+  })
+
+  describe('an error thrown by the namespace’s receipt wait', () => {
+    test('that is a SignerError reaches the Execution failure with its own code and detail', async () => {
+      const error = signerError(
+        SignerErrorCode.SEND_TX_ERROR,
+        'Wallet said no',
+        {
+          message: 'nonce too low',
+        },
+      )
+      const wallet = buildWallet()
+      wallet.waitForTransactionReceipt.mockRejectedValue(error)
+      const { client } = await createAdapterClient(wallet)
+
+      await start(client)
+
+      const view = await historyOf(client)
+      expect(view?._queue.status).toBe('FAILED')
+      expect(view?._storage.failure).toEqual({
+        reasonCode: 'SEND_TX_FAILED',
+        message: error.message,
+        detail: 'Wallet said no',
+      })
+    })
+
+    test.each<[string, unknown]>([
+      ['a plain Error', new Error('RPC down')],
+      ['a string', 'RPC down'],
+      [
+        'hub3’s user-rejected error',
+        new Hub3Error('PROVIDER_USER_REJECTED_REQUEST', 'The wallet said no.'),
+      ],
+    ])(
+      'that is %s is swallowed: `wait` answers the sent hash, and the Execution succeeds following it',
+      async (_, error) => {
+        const wallet = buildWallet()
+        wallet.waitForTransactionReceipt.mockRejectedValue(error)
+        const adapter = hub3EvmAdapter(buildProvider(wallet))
+        const { client } = await createAdapterClient(wallet)
+
+        await start(client)
+
+        await expect(
+          adapter.wait?.({ hash: SWAP_HASH, chainId: '0x1' }),
+        ).resolves.toEqual({ hash: SWAP_HASH })
+        expect((await historyOf(client))?._queue.status).toBe('SUCCESS')
+        expect(httpClient.checkStatus).toHaveBeenCalledWith(
+          expect.objectContaining({ step: 1, txId: SWAP_HASH }),
+        )
+      },
+    )
+  })
 
   test.each<[string, Partial<Wallet>]>([
     ['no connected account', { accounts: [] }],
     ['an account but no connection', { connected: false }],
   ])(
-    'a sign while the provider has %s rejects as a WalletPortError UNEXPECTED, without asking the signer',
+    'a sign while the provider has %s rejects as a WalletPortError UNEXPECTED, without sending',
     async (_, overrides) => {
-      const { signer, signAndSendTx } = buildSigner('0xhash1')
-      const adapter = hub3EvmAdapter(
-        buildProvider(
-          buildWallet({ ...overrides, signers: buildSigners(signer) }),
-        ),
-      )
+      const wallet = buildWallet(overrides)
+      const adapter = hub3EvmAdapter(buildProvider(wallet))
 
       const rejection: unknown = await adapter
         .signAndSend({ tx: evmTx() })
@@ -900,33 +943,25 @@ describe('hub3EvmAdapter', () => {
           `The hub3 provider "${PROVIDER_ID}" has no connected "evm" account to sign with.`,
         ),
       })
-      expect(signAndSendTx).not.toHaveBeenCalled()
+      expect(wallet.sendTransaction).not.toHaveBeenCalled()
     },
   )
 
-  test('a sign signs with the first connected account, not the transaction’s `from`', async () => {
-    const { signer, signAndSendTx } = buildSigner('0xhash1')
-    const adapter = hub3EvmAdapter(
-      buildProvider(
-        buildWallet({
-          accounts: ['eip155:1:0xfirst', 'eip155:1:0xfrom'],
-          signers: buildSigners(signer),
-        }),
-      ),
-    )
-    const tx = evmTx({ from: null })
+  test('a sign sends from the first connected account, not the transaction’s `from`', async () => {
+    const wallet = buildWallet({
+      accounts: ['eip155:1:0xfirst', 'eip155:1:0xfrom'],
+    })
+    const adapter = hub3EvmAdapter(buildProvider(wallet))
 
-    await adapter.signAndSend({ tx })
+    await adapter.signAndSend({ tx: evmTx({ from: null }) })
 
-    expect(signAndSendTx.mock.calls).toEqual([[tx, '0xfirst', '0x1']])
+    expect(getSentRequests(wallet)).toEqual([sentRequest('0xfirst')])
   })
 
   describe('an ERC-20 swap', () => {
     test('whose allowance is already enough skips the approve: the allowance is read with the Prerequisite’s token, spender and wallet as owner, no approve is signed, and the swap succeeds', async () => {
-      const { signer, signAndSendTx } = buildApprovingSigner()
-      const wallet = buildWallet({
+      const wallet = buildApprovingWallet({
         accounts: ['eip155:1:0xfrom', 'eip155:1:0xowner'],
-        signers: buildSigners(signer),
         allowances: [UNLIMITED],
       })
 
@@ -940,31 +975,25 @@ describe('hub3EvmAdapter', () => {
       expect(wallet.allowanceReads).toEqual([
         { token: '0xusdt', owner: '0xowner', spender: '0xrouter' },
       ])
-      expect(getIsApprovalOfEachSignedTx(signAndSendTx)).toEqual([false])
+      expect(getIsApprovalOfEachSentTx(wallet)).toEqual([false])
       expect(wallet.receiptReads).toEqual([])
     })
 
     test('with too little allowance signs the approve, reads its receipt, confirms the allowance, then signs the swap and succeeds', async () => {
-      const { signer, signAndSendTx } = buildApprovingSigner()
-      const wallet = buildWallet({
-        signers: buildSigners(signer),
+      const wallet = buildApprovingWallet({
         allowances: ['999999', UNLIMITED],
       })
 
       const client = await startApproving(wallet)
 
-      expect(signAndSendTx.mock.calls).toEqual([
-        [
-          expect.objectContaining({ to: '0xtoken', isApprovalTx: true }),
-          '0xfrom',
-          '0x1',
-        ],
+      expect(getSentRequests(wallet)).toEqual([
+        expect.objectContaining({ to: '0xtoken', account: '0xfrom' }),
       ])
       expect(wallet.receiptReads).toEqual([APPROVE_HASH])
       await advance(ALLOWANCE_READ_INTERVAL_MS)
       const view = await historyOf(client)
       expect(view?._queue.status).toBe('SUCCESS')
-      expect(getIsApprovalOfEachSignedTx(signAndSendTx)).toEqual([true, false])
+      expect(getIsApprovalOfEachSentTx(wallet)).toEqual([true, false])
       expect(view?._storage.transactions['s1.p0']?.execution.status).toBe(
         'completed',
       )
@@ -974,9 +1003,7 @@ describe('hub3EvmAdapter', () => {
     })
 
     test('whose approve has no receipt yet keeps the approve pending, polling until one arrives', async () => {
-      const { signer, signAndSendTx } = buildApprovingSigner()
-      const wallet = buildWallet({
-        signers: buildSigners(signer),
+      const wallet = buildApprovingWallet({
         allowances: ['0', UNLIMITED],
         receipts: [RECEIPT_NOT_FOUND, RECEIPT_NOT_FOUND, RECEIPT_SUCCESS],
       })
@@ -990,7 +1017,7 @@ describe('hub3EvmAdapter', () => {
         'signed',
       )
       expect(wallet.receiptReads).toEqual([APPROVE_HASH, APPROVE_HASH])
-      expect(getIsApprovalOfEachSignedTx(signAndSendTx)).toEqual([true])
+      expect(getIsApprovalOfEachSentTx(wallet)).toEqual([true])
 
       await advance(POLL_INTERVAL_MS)
       await advance(ALLOWANCE_READ_INTERVAL_MS)
@@ -1000,13 +1027,11 @@ describe('hub3EvmAdapter', () => {
         APPROVE_HASH,
       ])
       expect((await historyOf(client))?._queue.status).toBe('SUCCESS')
-      expect(getIsApprovalOfEachSignedTx(signAndSendTx)).toEqual([true, false])
+      expect(getIsApprovalOfEachSentTx(wallet)).toEqual([true, false])
     })
 
     test('whose approve’s receipt is reverted fails the Execution with the Prerequisite’s on-chain failure, and the swap is never signed', async () => {
-      const { signer, signAndSendTx } = buildApprovingSigner()
-      const wallet = buildWallet({
-        signers: buildSigners(signer),
+      const wallet = buildApprovingWallet({
         allowances: ['0'],
         receipts: [RECEIPT_REVERTED],
       })
@@ -1017,14 +1042,12 @@ describe('hub3EvmAdapter', () => {
         reasonCode: 'CLIENT_UNEXPECTED_BEHAVIOUR',
         message: 'Prerequisite transaction failed on chain.',
       })
-      expect(getIsApprovalOfEachSignedTx(signAndSendTx)).toEqual([true])
+      expect(getIsApprovalOfEachSentTx(wallet)).toEqual([true])
     })
 
-    test('with too little allowance signs, with the first connected account, the approve built from the Prerequisite: its wallet, its token, and the ERC-20 approve calldata for its spender and amount', async () => {
-      const { signer, signAndSendTx } = buildApprovingSigner()
-      const wallet = buildWallet({
+    test('with too little allowance sends, from the first connected account, the approve built from the Prerequisite: its token, and the ERC-20 approve calldata for its spender and amount', async () => {
+      const wallet = buildApprovingWallet({
         accounts: ['eip155:1:0xfrom', 'eip155:1:0xowner'],
-        signers: buildSigners(signer),
         allowances: ['0', UNLIMITED],
       })
 
@@ -1038,33 +1061,13 @@ describe('hub3EvmAdapter', () => {
         }),
       )
 
-      expect(signAndSendTx.mock.calls[0]).toEqual([
-        {
-          type: TransactionType.EVM,
-          blockChain: 'ETH',
-          from: '0xowner',
-          to: '0xusdt',
-          data: APPROVE_CALLDATA,
-          value: null,
-          nonce: null,
-          gasLimit: null,
-          gasPrice: null,
-          maxPriorityFeePerGas: null,
-          maxFeePerGas: null,
-          isApprovalTx: true,
-          prerequisites: [],
-        },
-        '0xfrom',
-        '0x1',
-      ])
+      expect(getSentRequests(wallet)[0]).toEqual(
+        sentRequest('0xfrom', '0xusdt', APPROVE_CALLDATA),
+      )
     })
 
     test('whose approve cannot be built fails with the SDK’s own build failure, and nothing is signed', async () => {
-      const { signer, signAndSendTx } = buildApprovingSigner()
-      const wallet = buildWallet({
-        signers: buildSigners(signer),
-        allowances: ['0'],
-      })
+      const wallet = buildApprovingWallet({ allowances: ['0'] })
 
       const client = await startApproving(
         wallet,
@@ -1075,13 +1078,11 @@ describe('hub3EvmAdapter', () => {
         reasonCode: 'CLIENT_UNEXPECTED_BEHAVIOUR',
         message: 'Could not build the EVM approve transaction.',
       })
-      expect(signAndSendTx).not.toHaveBeenCalled()
+      expect(wallet.sendTransaction).not.toHaveBeenCalled()
     })
 
     test('whose allowance read rejects, even with hub3’s user-rejected error, fails with the SDK’s allowance read failure, not a rejection', async () => {
-      const { signer, signAndSendTx } = buildApprovingSigner()
-      const wallet = buildWallet({
-        signers: buildSigners(signer),
+      const wallet = buildApprovingWallet({
         allowances: [
           new Hub3Error(
             'PROVIDER_USER_REJECTED_REQUEST',
@@ -1096,7 +1097,7 @@ describe('hub3EvmAdapter', () => {
         reasonCode: 'CLIENT_UNEXPECTED_BEHAVIOUR',
         message: 'Could not read the current allowance from the node.',
       })
-      expect(signAndSendTx).not.toHaveBeenCalled()
+      expect(wallet.sendTransaction).not.toHaveBeenCalled()
     })
   })
 
@@ -1128,9 +1129,8 @@ describe('hub3EvmAdapter', () => {
     }
   })
 
-  test('`buildTransaction` takes the blockchain from the Prerequisite, builds without switching the network or looking up a signer, and a build error rejects as a WalletPortError UNEXPECTED whose cause is the build error', async () => {
+  test('`buildTransaction` takes the blockchain from the Prerequisite, builds without switching the network or sending, and a build error rejects as a WalletPortError UNEXPECTED whose cause is the build error', async () => {
     const wallet = buildWallet()
-    const getSigner = vi.spyOn(wallet.signers, 'getSigner')
     const adapter = hub3EvmAdapter(buildProvider(wallet))
 
     const built = await adapter.buildTransaction({
@@ -1152,7 +1152,7 @@ describe('hub3EvmAdapter', () => {
       message: 'Unexpected error',
       cause: expect.any(SyntaxError),
     })
-    expect(getSigner).not.toHaveBeenCalled()
+    expect(wallet.sendTransaction).not.toHaveBeenCalled()
     expect(wallet.connects).toEqual([])
   })
 
@@ -1221,20 +1221,19 @@ describe('hub3EvmAdapter', () => {
 
   describe('a Hyperliquid action', () => {
     test.each<['HYPERLIQUID' | 'flat']>([['HYPERLIQUID'], ['flat']])(
-      'with the adapter as the %s `evm` wallet runs to success, signed as typed data by the EVM signer with the first account, the swap wallet, and the action’s chain ID, and posted with the signature split into r, s and v',
+      'with the adapter as the %s `evm` wallet runs to success, signed as typed data by the namespace from the first account, the swap wallet, and posted with the signature split into r, s and v',
       async (placement) => {
         const hyperliquid = stubHyperliquid({
           explorer: [buildExplorerAnswerHoldingWithdraw(HYPERLIQUID_HASH)],
         })
-        const { signer, signTypedData } = buildTypedDataSigner()
-        const wallet = buildHyperliquidWallet({ signers: buildSigners(signer) })
+        const wallet = buildHyperliquidWallet()
 
         const client = await executeWithdrawRouteWith(wallet, placement)
 
         const view = await historyOf(client)
         expect(view?._queue.status).toBe('SUCCESS')
-        expect(signTypedData.mock.calls).toEqual([
-          [withdrawTypedData(), HYPERLIQUID_WALLET, SIGNATURE_CHAIN_ID],
+        expect(wallet.signTypedData?.mock.calls).toEqual([
+          [signedTypedData(HYPERLIQUID_WALLET)],
         ])
         expect(wallet.connects).toEqual([])
         expect(hyperliquid.posts[0]).toEqual({
@@ -1258,36 +1257,28 @@ describe('hub3EvmAdapter', () => {
       'over a provider %s Blocks the run NOT_CONNECTED, without signing or posting',
       async (_, overrides) => {
         const hyperliquid = stubHyperliquid()
-        const { signer, signTypedData } = buildTypedDataSigner()
+        const wallet = buildHyperliquidWallet(overrides)
 
-        const client = await executeWithdrawRouteWith(
-          buildHyperliquidWallet({
-            ...overrides,
-            signers: buildSigners(signer),
-          }),
-        )
+        const client = await executeWithdrawRouteWith(wallet)
 
         const view = await historyOf(client)
         expect(view?._queue.status).toBe('BLOCKED')
         expect(view?._queue.blocked).toEqual(HYPERLIQUID_NOT_CONNECTED)
-        expect(signTypedData).not.toHaveBeenCalled()
+        expect(wallet.signTypedData).not.toHaveBeenCalled()
         expect(hyperliquid.posts).toEqual([])
       },
     )
 
     test('over a wallet whose first account is another Blocks the run ACCOUNT_MISMATCH, without signing or posting', async () => {
       const hyperliquid = stubHyperliquid()
-      const { signer, signTypedData } = buildTypedDataSigner()
+      const wallet = buildHyperliquidWallet({
+        accounts: [
+          `eip155:42161:${OTHER_ACCOUNT}`,
+          `eip155:42161:${HYPERLIQUID_WALLET}`,
+        ],
+      })
 
-      const client = await executeWithdrawRouteWith(
-        buildHyperliquidWallet({
-          accounts: [
-            `eip155:42161:${OTHER_ACCOUNT}`,
-            `eip155:42161:${HYPERLIQUID_WALLET}`,
-          ],
-          signers: buildSigners(signer),
-        }),
-      )
+      const client = await executeWithdrawRouteWith(wallet)
 
       const view = await historyOf(client)
       expect(view?._queue.status).toBe('BLOCKED')
@@ -1295,32 +1286,26 @@ describe('hub3EvmAdapter', () => {
         reason: 'ACCOUNT_MISMATCH',
         metadata: { blockchain: 'HYPERLIQUID', address: HYPERLIQUID_WALLET },
       })
-      expect(signTypedData).not.toHaveBeenCalled()
+      expect(wallet.signTypedData).not.toHaveBeenCalled()
       expect(hyperliquid.posts).toEqual([])
     })
 
     test('over a wallet on the wrong network switches it with the bare chain ID, then signs', async () => {
       stubHyperliquid()
-      const { signer, signTypedData } = buildTypedDataSigner()
-      const wallet = buildHyperliquidWallet({
-        chainId: WRONG_CHAIN_ID,
-        signers: buildSigners(signer),
-      })
+      const wallet = buildHyperliquidWallet({ chainId: WRONG_CHAIN_ID })
 
       const client = await executeWithdrawRouteWith(wallet)
 
       expect((await historyOf(client))?._queue.status).toBe('SUCCESS')
       expect(wallet.connects).toEqual([SIGNATURE_CHAIN_ID])
-      expect(signTypedData).toHaveBeenCalledTimes(1)
+      expect(wallet.signTypedData).toHaveBeenCalledTimes(1)
     })
 
     test('over a wallet still on the wrong network after the switch Blocks the run NETWORK_MISMATCH, without signing or posting', async () => {
       const hyperliquid = stubHyperliquid()
-      const { signer, signTypedData } = buildTypedDataSigner()
       const wallet = buildHyperliquidWallet({
         chainId: WRONG_CHAIN_ID,
         isStuck: true,
-        signers: buildSigners(signer),
       })
 
       const client = await executeWithdrawRouteWith(wallet)
@@ -1336,7 +1321,7 @@ describe('hub3EvmAdapter', () => {
         },
       })
       expect(wallet.connects).toEqual([SIGNATURE_CHAIN_ID])
-      expect(signTypedData).not.toHaveBeenCalled()
+      expect(wallet.signTypedData).not.toHaveBeenCalled()
       expect(hyperliquid.posts).toEqual([])
     })
   })
@@ -1347,41 +1332,52 @@ describe('hub3EvmAdapter', () => {
       chainId: SIGNATURE_CHAIN_ID,
     })
 
-    test('is always defined, and looks the signer up again on every call: one the wallet registers after a sign is the one that signs next', async () => {
-      const first = buildTypedDataSigner(signatureWith('1b'))
-      const second = buildTypedDataSigner(SIGNATURE)
-      const wallet = buildHyperliquidWallet({
-        signers: buildSigners(first.signer),
-      })
+    test('is always defined, and answers the signature the namespace signs from the first account', async () => {
+      const wallet = buildHyperliquidWallet()
       const adapter = hub3EvmAdapter(buildProvider(wallet))
 
       expect(adapter.signTypedData).toBeTypeOf('function')
-      await expect(adapter.signTypedData?.(request())).resolves.toBe(
-        signatureWith('1b'),
-      )
-      wallet.signers = buildSigners(second.signer)
       await expect(adapter.signTypedData?.(request())).resolves.toBe(SIGNATURE)
-
-      expect(wallet.signerLookups).toBe(2)
-      expect(first.signTypedData).toHaveBeenCalledTimes(1)
-      expect(second.signTypedData).toHaveBeenCalledTimes(1)
+      expect(wallet.signTypedData?.mock.calls).toEqual([
+        [signedTypedData(HYPERLIQUID_WALLET)],
+      ])
     })
+
+    test.each<[string, string, string]>([
+      [
+        'a `v` other than 27 or 28',
+        signatureWith('02'),
+        'Invalid signature recovery value: 2, expected 27 or 28',
+      ],
+      [
+        'a length other than 65 bytes',
+        signatureWith('1c').slice(0, -BYTE_HEX_LENGTH),
+        'Expected 65-byte signature (132 hex chars), got 130',
+      ],
+    ])(
+      'rejects a signature with %s as a WalletPortError UNEXPECTED',
+      async (_, signature, message) => {
+        const wallet = buildHyperliquidWallet({
+          signTypedData: vi.fn(async () => signature),
+        })
+        const adapter = hub3EvmAdapter(buildProvider(wallet))
+
+        const rejection: unknown = await adapter
+          .signTypedData?.(request())
+          .catch((error: unknown) => error)
+
+        expectWalletPortError(rejection, { type: 'UNEXPECTED', message })
+      },
+    )
 
     test.each<[string, Partial<Wallet>]>([
       ['no connected account', { accounts: [] }],
       ['an account but no connection', { connected: false }],
     ])(
-      'while the provider has %s rejects as a WalletPortError UNEXPECTED, without asking the signer',
+      'while the provider has %s rejects as a WalletPortError UNEXPECTED, without signing',
       async (_, overrides) => {
-        const { signer, signTypedData } = buildTypedDataSigner()
-        const adapter = hub3EvmAdapter(
-          buildProvider(
-            buildHyperliquidWallet({
-              ...overrides,
-              signers: buildSigners(signer),
-            }),
-          ),
-        )
+        const wallet = buildHyperliquidWallet(overrides)
+        const adapter = hub3EvmAdapter(buildProvider(wallet))
 
         const rejection: unknown = await adapter
           .signTypedData?.(request())
@@ -1394,17 +1390,13 @@ describe('hub3EvmAdapter', () => {
             `The hub3 provider "${PROVIDER_ID}" has no connected "evm" account to sign with.`,
           ),
         })
-        expect(signTypedData).not.toHaveBeenCalled()
+        expect(wallet.signTypedData).not.toHaveBeenCalled()
       },
     )
 
-    test('with a signer without `signTypedData` rejects with its own WalletPortError 4200, not a wrapped throw, and fails a Hyperliquid run CLIENT_UNEXPECTED_BEHAVIOUR', async () => {
+    test('with a namespace without `signTypedData` rejects with its own WalletPortError 4200, not a wrapped throw, and fails a Hyperliquid run CLIENT_UNEXPECTED_BEHAVIOUR', async () => {
       const hyperliquid = stubHyperliquid()
-      const signer: GenericSigner<EvmTransaction> = {
-        signMessage: async () => '',
-        signAndSendTx: async () => ({ hash: '0xhash' }),
-      }
-      const wallet = buildHyperliquidWallet({ signers: buildSigners(signer) })
+      const wallet = buildHyperliquidWallet({ signTypedData: null })
       const adapter = hub3EvmAdapter(buildProvider(wallet))
 
       const rejection: unknown = await adapter
@@ -1413,7 +1405,7 @@ describe('hub3EvmAdapter', () => {
 
       expectWalletPortError(rejection, {
         type: 4200,
-        message: 'The wallet’s EVM signer cannot sign typed data.',
+        message: 'The wallet’s hub3 "evm" namespace cannot sign typed data.',
       })
       // A wrapped throw would carry the thrown error as its cause; this one is the adapter's own.
       expect(rejection).not.toHaveProperty('cause')
@@ -1426,16 +1418,15 @@ describe('hub3EvmAdapter', () => {
       expect(hyperliquid.posts).toEqual([])
     })
 
-    describe('when the signer’s `signTypedData` throws', () => {
+    describe('when the namespace’s `signTypedData` throws', () => {
       async function runThrowing(error: unknown) {
         const hyperliquid = stubHyperliquid()
-        const { signer, signTypedData } = buildTypedDataSigner()
-        signTypedData.mockImplementation(async () => {
-          throw error
+        const wallet = buildHyperliquidWallet({
+          signTypedData: vi.fn(async () => {
+            throw error
+          }),
         })
-        const client = await executeWithdrawRouteWith(
-          buildHyperliquidWallet({ signers: buildSigners(signer) }),
-        )
+        const client = await executeWithdrawRouteWith(wallet)
         const view = await historyOf(client)
         expect(view?._queue.status).toBe('FAILED')
         expect(hyperliquid.posts).toEqual([])
@@ -1479,11 +1470,12 @@ describe('hub3EvmAdapter', () => {
         )
       })
 
-      test('anything else fails the Execution CLIENT_UNEXPECTED_BEHAVIOUR', async () => {
+      test('anything else fails the Execution CALL_WALLET_FAILED, with its message as the detail', async () => {
         const view = await runThrowing(new Error('RPC down'))
 
-        expect(view?._storage.failure).toMatchObject({
-          reasonCode: 'CLIENT_UNEXPECTED_BEHAVIOUR',
+        expect(view?._storage.failure).toEqual({
+          reasonCode: 'CALL_WALLET_FAILED',
+          ...getSignerErrorDetail(SignerErrorCode.SIGN_TX_ERROR, 'RPC down'),
         })
       })
 
@@ -1491,15 +1483,15 @@ describe('hub3EvmAdapter', () => {
         ['an Error', new Error('RPC down')],
         ['a string', 'RPC down'],
       ])(
-        '%s rejects as a WalletPortError UNEXPECTED whose cause is the original',
+        '%s rejects as a WalletPortError SIGN_TX_ERROR with its message as the detail, whose cause is the original',
         async (_, error) => {
-          const { signer, signTypedData } = buildTypedDataSigner()
-          signTypedData.mockImplementation(async () => {
-            throw error
-          })
           const adapter = hub3EvmAdapter(
             buildProvider(
-              buildHyperliquidWallet({ signers: buildSigners(signer) }),
+              buildHyperliquidWallet({
+                signTypedData: vi.fn(async () => {
+                  throw error
+                }),
+              }),
             ),
           )
 
@@ -1507,9 +1499,14 @@ describe('hub3EvmAdapter', () => {
             .signTypedData?.(request())
             .catch((error: unknown) => error)
 
+          const { message, detail } = getSignerErrorDetail(
+            SignerErrorCode.SIGN_TX_ERROR,
+            'RPC down',
+          )
           expectWalletPortError(rejection, {
-            type: 'UNEXPECTED',
-            message: 'Unexpected error',
+            type: 'SIGN_TX_ERROR',
+            message,
+            metadata: { detail },
             cause: error,
           })
         },
@@ -1520,11 +1517,13 @@ describe('hub3EvmAdapter', () => {
           'PROVIDER_USER_REJECTED_REQUEST',
           'The wallet said no.',
         )
-        const { signer, signTypedData } = buildTypedDataSigner()
-        signTypedData.mockRejectedValue(error)
         const adapter = hub3EvmAdapter(
           buildProvider(
-            buildHyperliquidWallet({ signers: buildSigners(signer) }),
+            buildHyperliquidWallet({
+              signTypedData: vi.fn(async () => {
+                throw error
+              }),
+            }),
           ),
         )
 

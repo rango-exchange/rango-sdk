@@ -10,7 +10,10 @@ import { describe, expect, test, vi } from 'vitest'
 
 import { expectWalletPortError, signerError } from '../tests/support.js'
 
-import { tryRunAndRejectWithWalletPortError } from './errors.js'
+import {
+  convertSignerErrorToWalletPortError,
+  tryRunAndRejectWithWalletPortError,
+} from './errors.js'
 
 async function rejectionOf(error: unknown): Promise<unknown> {
   return tryRunAndRejectWithWalletPortError(async () => {
@@ -243,5 +246,36 @@ describe('tryRunAndRejectWithWalletPortError', () => {
     })
     expect(rejection).not.toHaveProperty('metadata')
     expect(rejection).not.toHaveProperty('cause')
+  })
+})
+
+describe('convertSignerErrorToWalletPortError', () => {
+  test.each(signerErrorCodes)(
+    'turns a SignerError %s into a WalletPortError %s with its message, its detail as the metadata’s detail, and itself as the cause',
+    (code, type, message, detail) => {
+      const error = signerError(code)
+
+      const converted = convertSignerErrorToWalletPortError(error)
+
+      expectWalletPortError(converted, {
+        type,
+        message,
+        metadata: { detail },
+        cause: error,
+      })
+    },
+  )
+
+  test('turns a SignerError with no detail into a WalletPortError with its own message and no metadata or cause', () => {
+    const converted = convertSignerErrorToWalletPortError(
+      new SignerError(SignerErrorCode.SIGN_TX_ERROR),
+    )
+
+    expectWalletPortError(converted, {
+      type: 'SIGN_TX_ERROR',
+      message: 'Error signing the transaction',
+    })
+    expect(converted).not.toHaveProperty('metadata')
+    expect(converted).not.toHaveProperty('cause')
   })
 })

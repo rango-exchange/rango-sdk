@@ -20,6 +20,11 @@ const HUB3_SCOPE = '@hub3js/'
 const SHARED_PEERS = ['@hub3js/core', 'caip']
 // The chain libraries the adapters use where hub3 has no action, counted with the `@hub3js` packages.
 const CHAIN_LIBRARIES = ['xrpl', '@stellar/stellar-sdk']
+/*
+ * The libraries no subpath may load at runtime. `evm` reaches viem only through the Host's hub3 `evm` namespace, so a
+ * runtime viem import would bundle a second copy beside the Host's.
+ */
+const FORBIDDEN_RUNTIME_LIBRARIES = ['viem']
 
 // Subpaths are named after the SDK namespace, not hub3's: `bip122` is hub3's `utxo`, and `ton`'s package is `tvm`.
 const NAMESPACES = [
@@ -85,20 +90,25 @@ async function metafileOf(entry: string): Promise<Metafile> {
   return metafile
 }
 
-// Static and dynamic imports of the hub3 packages, shared peers and chain libraries, from the entry and its chunks.
+/*
+ * Static and dynamic imports of the hub3 packages, shared peers, chain libraries and forbidden runtime libraries, from
+ * the entry and its chunks.
+ */
 async function hub3ImportsOf(entry: string): Promise<string[]> {
   return externalImportsOf(await metafileOf(entry))
     .filter(
       (path) =>
         path.startsWith(HUB3_SCOPE) ||
         SHARED_PEERS.includes(path) ||
-        isChainLibrary(path),
+        isOneOf(CHAIN_LIBRARIES, path) ||
+        isOneOf(FORBIDDEN_RUNTIME_LIBRARIES, path),
     )
     .sort()
 }
 
-function isChainLibrary(path: string): boolean {
-  return CHAIN_LIBRARIES.some(
+// Whether the path is one of the libraries or one of their subpaths.
+function isOneOf(libraries: string[], path: string): boolean {
+  return libraries.some(
     (library) => path === library || path.startsWith(`${library}/`),
   )
 }
@@ -159,7 +169,7 @@ describe('the built package', () => {
         expect(entry[adapter]).toBeTypeOf('function')
       })
 
-      test("imports no hub3 package, shared peer or chain library but the shared peers (core and caip), its own namespace's and its own chain's", async () => {
+      test("imports no hub3 package, shared peer or chain library but the shared peers (core and caip), its own namespace's and its own chain's, and never viem", async () => {
         const hub3Imports = await hub3ImportsOf(resolveFromPackage(subpath))
 
         expect(

@@ -49,8 +49,8 @@ export function hub3Bip122Adapter(
           provider,
           TransactionType.TRANSFER,
         )
-        const { hash, response } = await signer.signAndSendTx(tx, address, null)
-        return { hash, response }
+        const { hash } = await signer.signAndSendTx(tx, address, null)
+        return { hash }
       })
     },
   }
