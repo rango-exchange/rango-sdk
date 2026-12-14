@@ -1,6 +1,6 @@
 {
   "name": "rango-sdk",
-  "version": "0.6.1-next.0",
+  "version": "0.6.1-next.1",
   "description": "Rango Exchange SDK for dApps",
   "type": "module",
   "main": "lib/index.js",

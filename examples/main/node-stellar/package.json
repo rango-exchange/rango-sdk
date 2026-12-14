@@ -10,7 +10,7 @@
   "dependencies": {
     "@stellar/stellar-sdk": "^15.1.0",
     "bignumber.js": "^9.3.1",
-    "rango-sdk": "^0.6.1-next.0",
+    "rango-sdk": "^0.6.1-next.1",
     "rango-types": "^0.6.1-next.0"
   },
   "devDependencies": {
