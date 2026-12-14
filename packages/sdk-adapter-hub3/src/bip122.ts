@@ -6,7 +6,7 @@ import type { AccountId } from 'caip'
 import { NETWORKS } from '@hub3js/bip122'
 import { TransactionType } from 'rango-types'
 
-import { tryRunAndRejectWithSignerError } from './errors.js'
+import { tryRunAndRejectWithWalletPortError } from './errors.js'
 import { findSigner, getNamespace, getParsedAccounts } from './utils.js'
 
 export type Bip122Provider = Provider<{ utxo: UtxoActions }>
@@ -26,14 +26,16 @@ export function hub3Bip122Adapter(
     reference !== undefined && account.chainId.reference === reference
   return {
     async getAccount() {
-      return (
-        getParsedAccounts(provider.get(NAMESPACE_KEY)).find(
-          isAccountOnBlockchain,
-        )?.address ?? null
-      )
+      return tryRunAndRejectWithWalletPortError(async () => {
+        return (
+          getParsedAccounts(provider.get(NAMESPACE_KEY)).find(
+            isAccountOnBlockchain,
+          )?.address ?? null
+        )
+      })
     },
     async signAndSend({ tx }) {
-      return tryRunAndRejectWithSignerError(async () => {
+      return tryRunAndRejectWithWalletPortError(async () => {
         const address =
           getParsedAccounts(getNamespace(provider, NAMESPACE_KEY)).find(
             isAccountOnBlockchain,
