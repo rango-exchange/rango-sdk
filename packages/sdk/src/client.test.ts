@@ -6,6 +6,7 @@ import {
   clientArgsOf,
   httpClient,
   loadSdk,
+  memoryPersistor,
   resetHttpClient,
 } from '../tests/support.js'
 
@@ -85,7 +86,7 @@ describe('client', () => {
     expect(
       new RangoClient({
         apiKey: 'test-key',
-        execution: { getWallet: () => undefined },
+        execution: { getWallet: () => undefined, persistor: memoryPersistor() },
       }),
     ).toBeInstanceOf(RangoClient)
     // @ts-expect-error the execution settings are under execution: the config has no top-level getWallet

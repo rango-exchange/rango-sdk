@@ -20,6 +20,7 @@ import {
   EXECUTION_OPTIONS,
   expectSdkError,
   httpClient,
+  memoryPersistor,
   nameOf,
   onEthAndBsc,
   recordingNamespaces,
@@ -668,8 +669,6 @@ describe('the execution engine', () => {
       loaded()
       return importOriginal()
     })
-    factory = new IDBFactory()
-    globalThis.indexedDB = factory
   })
 
   afterEach(() => {
@@ -678,33 +677,39 @@ describe('the execution engine', () => {
     vi.unstubAllGlobals()
   })
 
-  test('building the client loads no queue core and opens no IndexedDB; the first execution call does', async () => {
-    const open = vi.spyOn(factory, 'open')
-    const { client } = await createExecutionClient()
+  // How many times core read the persistor: once per build of the engine, failed or not, and once per `resume()`.
+  const loadsOf = (persistor: ReturnType<typeof memoryPersistor>): number =>
+    persistor.calls.filter(([method]) => method === 'getAll').length
+
+  test('building the client loads no queue core and calls no persistor method; the first execution call does', async () => {
+    const persistor = memoryPersistor()
+    const { client } = await createExecutionClient(undefined, evmBlockchains, {
+      persistor,
+    })
     await settle()
 
     expect(loaded).not.toHaveBeenCalled()
-    expect(open).not.toHaveBeenCalled()
+    expect(persistor.calls).toEqual([])
 
     expect(await client.history.getAll()).toEqual([])
     expect(await client.history.get('request-1')).toBeUndefined()
 
     expect(loaded).toHaveBeenCalledTimes(1)
-    expect(open).toHaveBeenCalledWith('queues-manager', expect.anything())
+    expect(persistor.calls).toEqual([['getAll']])
   })
 
   /*
    * With `pauseOnStart`, core's Manager pauses as it is constructed, which needs `window.setInterval`: in Node, with
-   * no `window`, the build rejects. The failed attempt's Manager still opens its database once, so each build counts
-   * one `open('queues-manager')`.
+   * no `window`, the build rejects. The failed attempt's Manager still reads the persistor once, so each build counts
+   * one `getAll`.
    */
   test('a failed build is not kept: in Node with pauseOnStart and no window, pause() rejects, and after a window the next pause() builds again', async () => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
-    const open = vi.spyOn(factory, 'open')
+    const persistor = memoryPersistor()
     const { client, all } = await createExecutionClient(
       undefined,
       evmBlockchains,
-      { pauseOnStart: true },
+      { pauseOnStart: true, persistor },
     )
 
     const error = await expectSdkError(client.pause())
@@ -715,23 +720,23 @@ describe('the execution engine', () => {
     })
     expect(error).toHaveProperty('cause', expect.any(ReferenceError))
     await settle()
-    expect(open).toHaveBeenCalledTimes(1)
+    expect(loadsOf(persistor)).toBe(1)
 
     stubWindow()
     await expect(client.pause()).resolves.toBeUndefined()
     await settle()
 
-    expect(open).toHaveBeenCalledTimes(2)
-    expect(open).toHaveBeenLastCalledWith('queues-manager', expect.anything())
+    expect(loadsOf(persistor)).toBe(2)
     expect(await client.history.getAll()).toEqual([])
     expect(all.every(([name]) => name === 'loaded')).toBe(true)
   })
 
   test('calls made during a failing build all get its error, and the calls after it share one rebuild', async () => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
-    const open = vi.spyOn(factory, 'open')
+    const persistor = memoryPersistor()
     const { client } = await createExecutionClient(undefined, evmBlockchains, {
       pauseOnStart: true,
+      persistor,
     })
 
     const failed = await Promise.all([
@@ -746,7 +751,7 @@ describe('the execution engine', () => {
     }
     expect(first).toMatchObject({ type: 'REQUEST_FAILED' })
     await settle()
-    expect(open).toHaveBeenCalledTimes(1)
+    expect(loadsOf(persistor)).toBe(1)
 
     stubWindow()
     await Promise.all([
@@ -756,15 +761,17 @@ describe('the execution engine', () => {
     ])
     await settle()
 
-    expect(open).toHaveBeenCalledTimes(2)
+    expect(loadsOf(persistor)).toBe(2)
     expect(loaded).toHaveBeenCalledTimes(1)
   })
 
-  test('execution calls after a successful build reuse it: core is loaded once and IndexedDB opened once', async () => {
+  test('execution calls after a successful build reuse it: core is loaded once and the persistor read only by the build and resume()', async () => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
     stubWindow()
-    const open = vi.spyOn(factory, 'open')
-    const { client } = await createExecutionClient()
+    const persistor = memoryPersistor()
+    const { client } = await createExecutionClient(undefined, evmBlockchains, {
+      persistor,
+    })
 
     await client.history.getAll()
     await client.pause()
@@ -773,6 +780,7 @@ describe('the execution engine', () => {
     await settle()
 
     expect(loaded).toHaveBeenCalledTimes(1)
-    expect(open).toHaveBeenCalledTimes(1)
+    // Once for the one build, and once more as `resume()` has core read the persistor again.
+    expect(loadsOf(persistor)).toBe(2)
   })
 })
