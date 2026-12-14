@@ -448,7 +448,6 @@ describe('the execution keys', () => {
     }>()
     expectTypeOf<Sdk.SignAndSendResult>().toEqualTypeOf<{
       hash: string
-      response?: unknown
       hashRequiringUpdate?: boolean
     }>()
     expectTypeOf<Sdk.EvmChainDescription>().toEqualTypeOf<{
@@ -467,10 +466,7 @@ describe('the execution keys', () => {
       signAndSend(req: {
         tx: TxOf<TransactionType.EVM>
       }): Promise<Sdk.SignAndSendResult>
-      wait?(req: {
-        hash: string
-        response?: unknown
-      }): Promise<{ hash: string; response?: unknown }>
+      wait?(req: { hash: string; chainId?: string }): Promise<{ hash: string }>
       getAllowance(req: {
         prerequisite: PrerequisiteOf<'EVM_APPROVE'>
       }): Promise<string | null>

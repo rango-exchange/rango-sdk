@@ -66,7 +66,6 @@ function actionsOn(
         changed: vi.fn(),
         loaded: vi.fn(),
       },
-      signResponsesAwaitingWait: new Map(),
       isPaused: () => false,
       runController: new AbortController(),
       view: () => undefined,

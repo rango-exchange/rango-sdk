@@ -58,7 +58,7 @@ export async function awaitSignAndSendResultAndBuildExplorerLink(
   blockchainMeta: BlockchainMeta,
   explorerLinkDescription: 'Approve' | 'Swap',
 ): Promise<SignedEntryResult & { checkResult: CheckResult | null }> {
-  const { hash, response, hashRequiringUpdate } = await pendingSignAndSendResult
+  const { hash, hashRequiringUpdate } = await pendingSignAndSendResult
   const checkResult =
     hashRequiringUpdate === true
       ? null
@@ -67,7 +67,7 @@ export async function awaitSignAndSendResultAndBuildExplorerLink(
           hash,
           explorerLinkDescription,
         )
-  return { walletResult: { hash }, checkResult, response }
+  return { walletResult: { hash }, checkResult }
 }
 
 /*
