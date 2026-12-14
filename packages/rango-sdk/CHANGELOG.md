@@ -1,3 +1,9 @@
+# [0.7.0](https://github.com/rango-exchange/rango-sdk/compare/rango-sdk@0.6.0...rango-sdk@0.7.0) (2026-12-14)
+
+
+### Features
+
+* **rango-sdk:** make withCredentials configurable ([061bee8](https://github.com/rango-exchange/rango-sdk/commit/061bee8f31de370a010aebc533b3411afb6c552b))
 # [0.6.0](https://github.com/rango-exchange/rango-sdk/compare/rango-sdk@0.5.0...rango-sdk@0.6.0) (2026-09-23)
 # [0.5.0](https://github.com/rango-exchange/rango-sdk/compare/rango-sdk@0.4.0...rango-sdk@0.5.0) (2026-05-18)
 # [0.4.0](https://github.com/rango-exchange/rango-sdk/compare/rango-sdk@0.3.0...rango-sdk@0.4.0) (2026-05-17)

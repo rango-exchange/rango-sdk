@@ -1,3 +1,4 @@
+# [0.7.0](https://github.com/rango-exchange/rango-sdk/compare/rango-sdk-basic@0.6.0...rango-sdk-basic@0.7.0) (2026-12-14)
 # [0.6.0](https://github.com/rango-exchange/rango-sdk/compare/rango-sdk-basic@0.5.0...rango-sdk-basic@0.6.0) (2026-09-23)
 # [0.5.0](https://github.com/rango-exchange/rango-sdk/compare/rango-sdk-basic@0.4.0...rango-sdk-basic@0.5.0) (2026-05-18)
 # [0.4.0](https://github.com/rango-exchange/rango-sdk/compare/rango-sdk-basic@0.3.0...rango-sdk-basic@0.4.0) (2026-05-17)

@@ -1,3 +1,9 @@
+# [0.7.0](https://github.com/rango-exchange/rango-sdk/compare/rango-types@0.6.0...rango-types@0.7.0) (2026-12-14)
+
+
+### Features
+
+* **sdk:** accept maxLength in quote() and quotes() ([bf612c5](https://github.com/rango-exchange/rango-sdk/commit/bf612c532a0eb39566a5195c84e3bee96603fc64))
 # [0.6.0](https://github.com/rango-exchange/rango-sdk/compare/rango-types@0.5.0...rango-types@0.6.0) (2026-09-23)
 
 

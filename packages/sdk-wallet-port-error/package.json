@@ -1,6 +1,6 @@
 {
   "name": "@rango-dev/sdk-wallet-port-error",
-  "version": "0.0.1-next.0",
+  "version": "0.1.0",
   "description": "The error for a Rango SDK WalletPort method to reject with",
   "license": "GPL-3.0",
   "author": "rango.exchange",
