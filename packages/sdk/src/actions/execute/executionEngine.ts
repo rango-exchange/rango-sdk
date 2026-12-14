@@ -92,7 +92,6 @@ export async function createExecutionEngine(
     getWallet,
     loadBlockchainsMeta: async () => loadBlockchains(httpClient, cache),
     emit,
-    signResponsesAwaitingWait: new Map(),
     isPaused: () => isClientPaused,
     runController: new AbortController(),
     view,

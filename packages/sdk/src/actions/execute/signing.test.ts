@@ -299,19 +299,13 @@ describe("the port's wait", () => {
     vi.useRealTimers()
   })
 
-  test("is called once, after sign and before polling, with the signed hash and sign's response, and no chain ID or transaction type", async () => {
+  test("is called once, after sign and before polling, with the signed hash and the step's chain ID, and no transaction type", async () => {
     const port = waitingNamespaces()
     const { client } = await createExecutionClient(port)
-    const response = { nonce: 7 }
-    port.wallet.evm.signAndSend.mockResolvedValueOnce({
-      hash: '0xsigned',
-      response,
-    })
+    port.wallet.evm.signAndSend.mockResolvedValueOnce({ hash: '0xsigned' })
     let polled = false
     port.wallet.evm.wait.mockImplementationOnce(async (req) => {
       polled = httpClient.checkStatus.mock.calls.length > 0
-      // The same object `signAndSend` resolved with, not a copy.
-      expect(req.response).toBe(response)
       return { hash: req.hash }
     })
 
@@ -320,7 +314,7 @@ describe("the port's wait", () => {
     expect(port.wallet.evm.wait).toHaveBeenCalledTimes(1)
     expect(port.wallet.evm.wait).toHaveBeenCalledWith({
       hash: '0xsigned',
-      response,
+      chainId: '0x1',
     })
     expect(polled).toBe(false)
     expect(httpClient.checkStatus).toHaveBeenCalledWith({
@@ -510,16 +504,13 @@ describe("the port's wait", () => {
     )
   })
 
-  test('is called again after a reload, without a response, and polling resumes with its hash', async () => {
+  test("is called again after a reload, with the step's chain ID, and polling resumes with its hash", async () => {
     // The status check never answers: the queue stays RUNNING with its entry signed.
     httpClient.checkStatus.mockReset()
     httpClient.checkStatus.mockReturnValue(new Promise(() => undefined))
     const first = waitingNamespaces()
     const { client } = await createExecutionClient(first)
-    first.wallet.evm.signAndSend.mockResolvedValueOnce({
-      hash: '0xsigned',
-      response: { live: true },
-    })
+    first.wallet.evm.signAndSend.mockResolvedValueOnce({ hash: '0xsigned' })
     await confirmAndExecute(client)
     expect(first.wallet.evm.wait).toHaveBeenCalledTimes(1)
     expect((await client.history.get('request-1'))?._queue.status).toBe(
@@ -539,7 +530,7 @@ describe("the port's wait", () => {
         'wait',
         {
           hash: '0xsigned',
-          response: undefined,
+          chainId: '0x1',
         },
       ],
     ])

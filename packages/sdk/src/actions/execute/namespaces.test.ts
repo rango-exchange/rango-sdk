@@ -321,7 +321,7 @@ describe('the wallets by namespace', () => {
       expect(httpClient.checkStatus).not.toHaveBeenCalled()
     })
 
-    test('on a Blockchain list whose entry has no chain ID is handed to wait, and its same hash is polled to SUCCESS', async () => {
+    test('on a Blockchain list whose entry has an empty chain ID is handed to wait with that chain ID, and its same hash is polled to SUCCESS', async () => {
       await signedThenReloaded()
       const port = waitingNamespaces()
       const { client: loaded } = await connectingClient(
@@ -332,7 +332,7 @@ describe('the wallets by namespace', () => {
       await settle()
 
       expect(port.requests).toEqual([
-        ['evm', 'wait', { hash: '0xhash1', response: undefined }],
+        ['evm', 'wait', { hash: '0xhash1', chainId: '' }],
       ])
       expect(httpClient.checkStatus.mock.calls.map(([req]) => req)).toEqual([
         { requestId: 'request-1', step: 1, txId: '0xhash1' },
@@ -365,7 +365,7 @@ describe('the wallets by namespace', () => {
 
     // A `wait` that records nothing and resolves with the hash it got.
     function passingWait() {
-      return vi.fn(async (req: { hash: string; response?: unknown }) => ({
+      return vi.fn(async (req: { hash: string }) => ({
         hash: req.hash,
       }))
     }
@@ -562,7 +562,7 @@ describe('the wallets by namespace', () => {
       await start(client, evmTx())
 
       expect(eth.wait.mock.calls).toEqual([
-        [{ hash: '0xhash1', response: undefined }],
+        [{ hash: '0xhash1', chainId: '0x1' }],
       ])
       expect(bsc.wait).not.toHaveBeenCalled()
       expect((await historyOf(client))?._queue.status).toBe('SUCCESS')

@@ -62,7 +62,7 @@ export function hub3EvmAdapter(provider: EvmProvider): EvmWallet {
         return buildSignAndSendResult(hash, response)
       })
     },
-    async wait({ hash, response }) {
+    async wait({ hash }) {
       return tryRunAndRejectWithWalletPortError(async () => {
         const signer = await findSigner<EvmNamespaces, mainAPI.EvmTransaction>(
           provider,
@@ -72,7 +72,7 @@ export function hub3EvmAdapter(provider: EvmProvider): EvmWallet {
           return { hash }
         }
         const chainId = await getNamespace(provider, NAMESPACE_KEY).getChainId()
-        return signer.wait(hash, chainId, response)
+        return signer.wait(hash, chainId, undefined)
       })
     },
     async getAllowance({ prerequisite }) {
@@ -173,7 +173,5 @@ function buildSignAndSendResult(
     response !== null &&
     'hashRequiringUpdate' in response &&
     response.hashRequiringUpdate === true
-  return isHashRequiringUpdate
-    ? { hash, response, hashRequiringUpdate: true }
-    : { hash, response }
+  return isHashRequiringUpdate ? { hash, hashRequiringUpdate: true } : { hash }
 }

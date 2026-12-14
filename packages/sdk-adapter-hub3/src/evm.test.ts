@@ -632,7 +632,7 @@ describe('hub3EvmAdapter', () => {
     expect(() => hub3EvmAdapter(provider)).not.toThrow()
   })
 
-  test('a signer with `wait` is called with the hash, the namespace’s chain ID and the sign’s response, and the Transaction entry follows the hash it answers', async () => {
+  test('a signer with `wait` is called with the hash, the namespace’s chain ID and no response, and the Transaction entry follows the hash it answers', async () => {
     const { signer, wait } = buildWaitingSigner('0xhash1', '0xfinal')
     const { client } = await createAdapterClient(
       buildWallet({ signers: buildSigners(signer) }),
@@ -642,7 +642,7 @@ describe('hub3EvmAdapter', () => {
 
     const view = await historyOf(client)
     expect(view?._queue.status).toBe('SUCCESS')
-    expect(wait.mock.calls).toEqual([['0xhash1', '0x1', { hash: '0xhash1' }]])
+    expect(wait.mock.calls).toEqual([['0xhash1', '0x1', undefined]])
     expect(
       view?._storage.transactions.s1?.execution.result.walletResult,
     ).toEqual({ hash: '0xfinal' })
@@ -657,7 +657,6 @@ describe('hub3EvmAdapter', () => {
     await expect(
       adapter.wait?.({
         hash: '0xhash1',
-        response: { hash: '0xhash1' },
       }),
     ).resolves.toEqual({ hash: '0xhash1' })
   })
