@@ -8,7 +8,7 @@
   },
   "type": "module",
   "dependencies": {
-    "@rango-dev/sdk": "^0.0.1-next.2"
+    "@rango-dev/sdk": "^0.0.1-next.3"
   },
   "devDependencies": {
     "tsx": "^4.17.0"
