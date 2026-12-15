@@ -81,6 +81,8 @@ export type ExecutionOptions = {
   }
   /** Not read by the SDK: stored as given, or as `'swap'` when absent. */
   swapMode?: 'swap' | 'refuel'
+  /** Not read by the SDK: each selected wallet's derivation path, keyed as `selectedWallets`. */
+  derivationPaths?: { [selectedWalletsKey: string]: string }
 }
 
 /**

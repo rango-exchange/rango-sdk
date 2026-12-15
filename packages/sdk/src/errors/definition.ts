@@ -57,7 +57,8 @@ export type UnknownSlippageMetadata = {
  * - `confirm()`: a set `destination`, against the blockchain list (`NO_ADDRESS_PATTERNS` or `PATTERN_MISMATCH`).
  * - Every execution method: `execution` (`MISSING`: the client has no `execution` config).
  * - `execute()`: `requestId` (`NOT_FOUND`: no confirmed Route or stored Execution has it) and, for a new Execution,
- *   `options` (`MISSING`).
+ *   `options` (`MISSING`) and `derivationPaths` (`NOT_SELECTED`: `key` is not one of the confirmed Route's selected
+ *   wallets).
  */
 export type InvalidInputMetadata =
   | { field: 'requestId'; reason: 'NOT_FOUND' }
@@ -66,6 +67,7 @@ export type InvalidInputMetadata =
   | { field: 'amount'; reason: 'NOT_A_NUMBER' | 'NOT_POSITIVE' }
   | { field: 'destination'; reason: 'NO_ADDRESS_PATTERNS' | 'PATTERN_MISMATCH' }
   | { field: 'options'; reason: 'MISSING' }
+  | { field: 'derivationPaths'; reason: 'NOT_SELECTED'; key: string }
   | { field: 'execution'; reason: 'MISSING' }
 
 export type SdkErrorMetadata = {

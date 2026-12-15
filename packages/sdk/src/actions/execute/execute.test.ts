@@ -30,6 +30,7 @@ import {
   EXECUTION_OPTIONS,
   expectSdkError,
   hang,
+  historyOf,
   httpClient,
   indexedDBPersistor,
   loadSdk,
@@ -334,6 +335,7 @@ describe('the execution keys', () => {
         validations: { balance: boolean; fee: boolean }
       }
       swapMode?: 'swap' | 'refuel'
+      derivationPaths?: { [selectedWalletsKey: string]: string }
     }>()
     expectTypeOf<
       Sdk.ExecutionRecord['options']
@@ -691,5 +693,119 @@ describe('the persistor', () => {
     expect(history).toHaveLength(1)
     expect(history[0]?._queue.id).toBe('request-1')
     expect(history[0]?._storage).toEqual(before?._storage)
+  })
+})
+
+describe('derivationPaths', () => {
+  beforeEach(() => {
+    vi.resetModules()
+    resetHttpClient()
+    scriptCreateTransaction()
+    httpClient.confirmRoute.mockResolvedValue({
+      ok: true,
+      result: routeResult,
+      error: null,
+      errorCode: null,
+      traceId: null,
+    })
+    httpClient.getBestRoute.mockResolvedValue({
+      ...routeResult,
+      error: null,
+      errorCode: null,
+      traceId: null,
+    })
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+  })
+
+  // A client over a memory persistor whose sign never settles, with `request-1` confirmed for SELECTED_WALLETS.
+  async function confirmedOver(
+    persistor: Sdk.ExecutionPersistor,
+    options: { pauseOnStart?: boolean } = {},
+  ) {
+    const port = recordingNamespaces()
+    port.wallet.evm.signAndSend.mockImplementation(hang)
+    const execution = await createExecutionClient(port, evmBlockchains, {
+      persistor,
+      ...options,
+    })
+    await cacheQuote(execution.client)
+    await execution.client.confirm('request-1', SELECTED_WALLETS)
+    return execution
+  }
+
+  test('a key the confirmed Route has no selected wallet for throws INVALID_INPUT NOT_SELECTED with the key, storing and creating nothing and keeping the Route', async () => {
+    const persistor = memoryPersistor()
+    const { client, requests } = await confirmedOver(persistor)
+
+    const error = await expectSdkError(
+      client.execute('request-1', {
+        ...EXECUTION_OPTIONS,
+        derivationPaths: { ETH: "m/44'/60'/0'/0/1", SOLANA: "m/44'/501'/0'" },
+      }),
+    )
+    await settle()
+
+    expect(error).toMatchObject({
+      type: 'INVALID_INPUT',
+      message:
+        '`derivationPaths` has a key, `SOLANA`, that the confirmed route has no selected wallet for.',
+      metadata: {
+        field: 'derivationPaths',
+        reason: 'NOT_SELECTED',
+        key: 'SOLANA',
+      },
+    })
+    expect(persistor.calls.filter(([method]) => method === 'add')).toEqual([])
+    expect(await client.history.getAll()).toEqual([])
+    expect(httpClient.createTransaction).not.toHaveBeenCalled()
+    expect(requests).toEqual([])
+    // The Route is still confirmed: the same request ID runs with valid options.
+    await client.execute('request-1', EXECUTION_OPTIONS)
+    await settle()
+    expect((await historyOf(client))?._queue.status).toBe('RUNNING')
+  })
+
+  test('a subset of the selected wallets’ keys is accepted and stored on the record as given', async () => {
+    const persistor = memoryPersistor()
+    const { client } = await confirmedOver(persistor)
+    const options: Sdk.ExecutionOptions = {
+      ...EXECUTION_OPTIONS,
+      derivationPaths: { BSC: "m/44'/60'/1'/0/0" },
+    }
+
+    await client.execute('request-1', options)
+    await settle()
+
+    const stored = await historyOf(client)
+    expect(stored?._storage.options).toEqual(options)
+    expect(persistor.rows.get('request-1')?.storage.options).toEqual(options)
+  })
+
+  test('is checked before CLIENT_PAUSED', async () => {
+    stubWindow()
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+    const { client } = await confirmedOver(memoryPersistor(), {
+      pauseOnStart: true,
+    })
+
+    const error = await expectSdkError(
+      client.execute('request-1', {
+        ...EXECUTION_OPTIONS,
+        derivationPaths: { TRON: "m/44'/195'/0'/0/0" },
+      }),
+    )
+
+    expect(error).toMatchObject({
+      type: 'INVALID_INPUT',
+      metadata: {
+        field: 'derivationPaths',
+        reason: 'NOT_SELECTED',
+        key: 'TRON',
+      },
+    })
   })
 })
