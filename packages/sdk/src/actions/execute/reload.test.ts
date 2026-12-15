@@ -214,6 +214,24 @@ describe('after a reload', () => {
     expect(executePayloadsOf(after)).toEqual(executePayloadsOf(stored))
   })
 
+  test('the derivation paths in the options are loaded back as given', async () => {
+    const options: Sdk.ExecutionOptions = {
+      ...EXECUTION_OPTIONS,
+      derivationPaths: { ETH: "m/44'/60'/0'/0/3", HYPERLIQUID: "m/44'/60'/1'" },
+    }
+    const { client } = await createExecutionClient(stuckAtGate('ETH'))
+    await confirmQuote(client)
+    await client.execute('request-1', options)
+    await settle()
+    expect((await historyOf(client))?._queue.status).toBe('RUNNING')
+
+    reloadOn(factory)
+    scriptLegacy()
+    const { client: loaded } = await resumeExecutions(stuckAtGate('ETH'))
+
+    expect((await historyOf(loaded))?._storage.options).toEqual(options)
+  })
+
   test('a finished step is not counted again, and a step whose entries are stored is not fetched again', async () => {
     const { client } = await createExecutionClient(stuckAtGate('BSC'))
     await start(client, TWO_STEPS)
