@@ -42,6 +42,23 @@ export function unblockExecution(
   }
 }
 
+function throwIfDerivationPathIsNotSelected(
+  confirmedRoute: Route,
+  options: ExecutionOptions,
+): void {
+  const key = Object.keys(options.derivationPaths ?? {}).find(
+    (selectedWalletsKey) =>
+      !Object.hasOwn(confirmedRoute.selectedWallets, selectedWalletsKey),
+  )
+  if (key !== undefined) {
+    throw new SdkError(
+      'INVALID_INPUT',
+      `\`derivationPaths\` has a key, \`${key}\`, that the confirmed route has no selected wallet for.`,
+      { metadata: { field: 'derivationPaths', reason: 'NOT_SELECTED', key } },
+    )
+  }
+}
+
 export async function createExecution(
   state: ClientState,
   executionEngine: ExecutionEngine,
@@ -57,6 +74,7 @@ export async function createExecution(
       { metadata: { field: 'requestId', reason: 'NOT_FOUND' } },
     )
   }
+  throwIfDerivationPathIsNotSelected(confirmedRoute, options)
   if (context.isPaused()) {
     throw new SdkError(
       'CLIENT_PAUSED',

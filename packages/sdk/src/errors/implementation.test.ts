@@ -108,6 +108,7 @@ describe('SdkError', () => {
           | 'amount'
           | 'destination'
           | 'options'
+          | 'derivationPaths'
           | 'execution'
         >()
         switch (caught.metadata.field) {
@@ -132,6 +133,10 @@ describe('SdkError', () => {
             break
           case 'options':
             expectTypeOf(caught.metadata.reason).toEqualTypeOf<'MISSING'>()
+            break
+          case 'derivationPaths':
+            expectTypeOf(caught.metadata.reason).toEqualTypeOf<'NOT_SELECTED'>()
+            expectTypeOf(caught.metadata.key).toEqualTypeOf<string>()
             break
           case 'execution':
             expectTypeOf(caught.metadata.reason).toEqualTypeOf<'MISSING'>()
