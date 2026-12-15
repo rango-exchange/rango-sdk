@@ -29,8 +29,12 @@ import {
   evmBlockchains,
   EXECUTION_OPTIONS,
   expectSdkError,
+  hang,
   httpClient,
+  indexedDBPersistor,
   loadSdk,
+  memoryPersistor,
+  recordingNamespaces,
   resetHttpClient,
   scriptCreateTransaction,
   settle,
@@ -121,6 +125,7 @@ async function createClientWithoutWallet(): Promise<Sdk.RangoClient> {
       getWallet: () => undefined,
       emitter: { emit: vi.fn() },
       pauseOnStart: false,
+      persistor: indexedDBPersistor(),
     },
   })
 }
@@ -200,11 +205,17 @@ describe('the execution keys', () => {
     expect(quoted.metadata.requestId).toBe('request-1')
   })
 
-  test('without IndexedDB, execute() throws REQUEST_FAILED with the core error as cause, and quoting still works', async () => {
-    expect('indexedDB' in globalThis).toBe(false)
-    // Core logs its failed load.
-    const log = vi.spyOn(console, 'log').mockImplementation(() => undefined)
-    const { client, requests } = await createExecutionClient()
+  test('with a persistor whose add rejects, execute() throws REQUEST_FAILED with the rejection as cause, and quoting still works', async () => {
+    const rejection = new Error('disk full')
+    const persistor: Sdk.ExecutionPersistor = {
+      ...memoryPersistor(),
+      add: async () => Promise.reject(rejection),
+    }
+    const { client, requests } = await createExecutionClient(
+      undefined,
+      evmBlockchains,
+      { persistor },
+    )
     await cacheQuote(client)
     await client.confirm('request-1', SELECTED_WALLETS)
 
@@ -216,8 +227,7 @@ describe('the execution keys', () => {
       type: 'REQUEST_FAILED',
       message: 'The request failed.',
     })
-    expect(error).toHaveProperty('cause', expect.any(Error))
-    expect(error).toHaveProperty('cause.message', "Couldn't load idb.")
+    expect(error).toHaveProperty('cause', rejection)
     expect(httpClient.createTransaction).not.toHaveBeenCalled()
     expect(requests).toEqual([])
 
@@ -228,7 +238,6 @@ describe('the execution keys', () => {
     const quoted = await client.quote(ETH, USDC, '1')
     expect(confirmed.metadata.requestId).toBe('request-1')
     expect(quoted.metadata.requestId).toBe('request-1')
-    log.mockRestore()
   })
 
   test('builds with a port that has only the required methods of an evm namespace, calling no port method and touching no IndexedDB', async () => {
@@ -314,8 +323,10 @@ describe('the execution keys', () => {
       getWallet: Sdk.GetWallet
       emitter?: Sdk.Emitter<Sdk.ExecutionEvents>
       pauseOnStart?: boolean
+      persistor: Sdk.ExecutionPersistor
     }>()
     expectTypeOf<undefined>().not.toExtend<Sdk.ExecutionConfig['getWallet']>()
+    expectTypeOf<undefined>().not.toExtend<Sdk.ExecutionConfig['persistor']>()
     expectTypeOf<Sdk.ExecutionOptions>().toEqualTypeOf<{
       transactionOptions: {
         slippage: string
@@ -583,5 +594,106 @@ describe('the execution keys', () => {
       expectTypeOf(error.metadata.reason).toEqualTypeOf<'MISSING'>()
     }
     expect(error.metadata.field).toBe('options')
+  })
+})
+
+describe('the persistor', () => {
+  beforeEach(() => {
+    vi.resetModules()
+    resetHttpClient()
+    scriptCreateTransaction()
+    httpClient.confirmRoute.mockResolvedValue({
+      ok: true,
+      result: routeResult,
+      error: null,
+      errorCode: null,
+      traceId: null,
+    })
+    httpClient.getBestRoute.mockResolvedValue({
+      ...routeResult,
+      error: null,
+      errorCode: null,
+      traceId: null,
+    })
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+  })
+
+  /*
+   * A client over `persistor` whose Execution of `request-1` waits on a sign that never settles, so what the persistor
+   * holds stops changing.
+   */
+  async function executeOver(persistor: Sdk.ExecutionPersistor) {
+    const port = recordingNamespaces()
+    port.wallet.evm.signAndSend.mockImplementation(hang)
+    const { client } = await createExecutionClient(port, evmBlockchains, {
+      persistor,
+    })
+    await cacheQuote(client)
+    await client.confirm('request-1', SELECTED_WALLETS)
+    await client.execute('request-1', EXECUTION_OPTIONS)
+    await settle()
+    return client
+  }
+
+  test('execute() saves the Execution through the Host’s persistor, with the Execution record as its storage', async () => {
+    const persistor = memoryPersistor()
+
+    const client = await executeOver(persistor)
+
+    const stored = await client.history.get('request-1')
+    const adds = persistor.calls.filter(([method]) => method === 'add')
+    expect(adds).toEqual([
+      [
+        'add',
+        'request-1',
+        expect.objectContaining({
+          id: 'request-1',
+          createdAt: stored?._queue.createdAt,
+          storage: {
+            data: stored?._storage.data,
+            options: EXECUTION_OPTIONS,
+            transactions: {},
+            finishedSwapSteps: 0,
+            failure: null,
+            finishedAt: null,
+          },
+        }),
+      ],
+    ])
+    expect(persistor.rows.get('request-1')?.storage).toEqual(stored?._storage)
+    expectTypeOf(persistor.add)
+      .parameter(1)
+      .toEqualTypeOf<Sdk.PersistedExecution>()
+    expectTypeOf<
+      Sdk.PersistedExecution['storage']
+    >().toEqualTypeOf<Sdk.ExecutionRecord>()
+  })
+
+  test('a new client over the same persistor loads its Executions through getAll, and history shows them', async () => {
+    const persistor = memoryPersistor()
+    const client = await executeOver(persistor)
+    const before = await client.history.get('request-1')
+    vi.resetModules()
+    resetHttpClient()
+    persistor.calls.length = 0
+
+    // Built paused, so the loaded Execution doesn't run on and change.
+    stubWindow()
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+    const { client: reloaded } = await createExecutionClient(
+      undefined,
+      evmBlockchains,
+      { persistor, pauseOnStart: true },
+    )
+    const history = await reloaded.history.getAll()
+
+    expect(persistor.calls).toContainEqual(['getAll'])
+    expect(history).toHaveLength(1)
+    expect(history[0]?._queue.id).toBe('request-1')
+    expect(history[0]?._storage).toEqual(before?._storage)
   })
 })

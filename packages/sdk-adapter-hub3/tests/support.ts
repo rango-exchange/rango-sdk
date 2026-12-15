@@ -691,6 +691,33 @@ export type ExecutionClientOptions = {
   pauseOnStart?: boolean
 }
 
+/*
+ * The Host's persistor in memory, a pruned copy of the SDK tests' `memoryPersistor`: each client gets a fresh one, and
+ * these tests never reload, so nothing reads it after the client that wrote it.
+ */
+function buildMemoryPersistor(): Sdk.ExecutionPersistor {
+  const rows = new Map<string, Sdk.PersistedExecution>()
+  return {
+    async add(id, data) {
+      if (!rows.has(id)) {
+        rows.set(id, structuredClone(data))
+      }
+    },
+    async update(id, data) {
+      const existing = rows.get(id)
+      if (existing !== undefined) {
+        rows.set(id, { ...existing, ...structuredClone(data) })
+      }
+    },
+    async delete(id) {
+      rows.delete(id)
+    },
+    async getAll() {
+      return [...rows.values()].map((row) => structuredClone(row))
+    },
+  }
+}
+
 type ExecutionClient<P extends NamespacePort> = {
   client: Sdk.RangoClient
   events: RecordedEvent[]
@@ -750,8 +777,8 @@ function getWalletOf(
 }
 
 /*
- * A client with `execution.getWallet` answering from this namespace port, by default a recording one, and a
- * recording emitter unless `options` replaces it, with these `options` (such as `pauseOnStart`), whose blockchain list
+ * A client with `execution.getWallet` answering from this namespace port, by default a recording one, a fresh
+ * in-memory persistor, and a recording emitter unless `options` replaces it, with these `options` (such as `pauseOnStart`), whose blockchain list
  * holds these blockchains. The port is returned as given, so its mocks keep their types; `events` and `all` stay empty
  * when the emitter is replaced. The only way the tests build a client with a wallet.
  */
@@ -779,6 +806,7 @@ export async function createExecutionClient(
     execution: {
       getWallet: getWalletOf(port, queries),
       ...(emitter === null ? {} : { emitter: emitter ?? recording.emitter }),
+      persistor: buildMemoryPersistor(),
       ...options,
     },
   })

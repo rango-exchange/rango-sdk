@@ -1,6 +1,6 @@
 import type { SdkContext } from './queue/mod.js'
 import type { Route } from '../quote/mod.js'
-import type { Manager } from '@rango-dev/queue-manager-core'
+import type { Manager, PersistedQueue } from '@rango-dev/queue-manager-core'
 import type { Transaction } from 'rango-sdk'
 import type {
   APIErrorCode,
@@ -32,6 +32,36 @@ export type ExecutionConfig = {
    * @see https://github.com/rango-exchange/rango-sdk/blob/main/packages/sdk/README.md#pause-and-resume
    */
   pauseOnStart?: boolean
+  /**
+   * Keeps the Executions, in memory, IndexedDB or anywhere, and gives them back when the client starts.
+   *
+   * @see https://github.com/rango-exchange/rango-sdk/blob/main/packages/sdk/README.md#persistor
+   */
+  persistor: ExecutionPersistor
+}
+
+/**
+ * One Execution as the persistor holds it.
+ *
+ * @see https://github.com/rango-exchange/rango-sdk/blob/main/packages/sdk/README.md#persistor
+ */
+export type PersistedExecution = Omit<PersistedQueue, 'storage'> & {
+  storage: ExecutionRecord
+}
+
+/**
+ * Where the Host keeps Executions: memory, IndexedDB, anywhere.
+ *
+ * @see https://github.com/rango-exchange/rango-sdk/blob/main/packages/sdk/README.md#persistor
+ */
+export interface ExecutionPersistor {
+  /** Skips an id it already holds. */
+  add(id: string, data: PersistedExecution): Promise<void>
+  /** Merges into the row; skips a missing one. Must not reject. */
+  update(id: string, data: Partial<PersistedExecution>): Promise<void>
+  /** Skips a missing row. */
+  delete(id: string): Promise<void>
+  getAll(): Promise<PersistedExecution[]>
 }
 
 /**

@@ -1021,12 +1021,11 @@
   resolved "https://registry.yarnpkg.com/@pkgr/core/-/core-0.3.6.tgz#3569708bd4be4d8870ba32bf1c456dac81600d97"
   integrity sha512-SEeaJLb3qBNF/OaXnaR1NmmBbFYk1zC0ZH/52fATcRPLFg/p791YrcyFFy44Bo9sLaGuSuLp5Q6axbb/O+v/RA==
 
-"@rango-dev/queue-manager-core@0.0.0-experimental-5dd36df1-20261123":
-  version "0.0.0-experimental-5dd36df1-20261123"
-  resolved "https://registry.yarnpkg.com/@rango-dev/queue-manager-core/-/queue-manager-core-0.0.0-experimental-5dd36df1-20261123.tgz#6e443a1a7ab5957ca337b63453db5e13ebc38dad"
-  integrity sha512-kBeqN5YW2rQ9YU7PgsEBkQytyV/XESQ055UGGnpFsvPHfxzlystbpgT3y193L6rP3vAHB/Wnq3aoV4OBBZggGQ==
+"@rango-dev/queue-manager-core@0.0.0-experimental-e3ea8bc1-20261207":
+  version "0.0.0-experimental-e3ea8bc1-20261207"
+  resolved "https://registry.yarnpkg.com/@rango-dev/queue-manager-core/-/queue-manager-core-0.0.0-experimental-e3ea8bc1-20261207.tgz#dc36126440d5a707cb242012c42ffa41610ff412"
+  integrity sha512-Bok/uOTnTdJK3ao3h6vYb3XqeXJOA8CfJex9LNM2S0sVsdvZn3A0VJqYwFnTxQzkomDZ+90Skokdd4sS0IXlqQ==
   dependencies:
-    idb "^7.1.1"
     uuid "^9.0.0"
 
 "@rango-dev/signer-solana@^0.31.0":
@@ -4092,10 +4091,10 @@ husky@^9.1.7:
   resolved "https://registry.yarnpkg.com/husky/-/husky-9.1.7.tgz#d46a38035d101b46a70456a850ff4201344c0b2d"
   integrity sha512-5gs5ytaNjBrh5Ow3zrvdUUY+0VxIuWVL4i9irt6friV+BqdCfmV11CQTWMiBYWHbXhco+J1kHfTOUkePhCDvMA==
 
-idb@^7.1.1:
-  version "7.1.1"
-  resolved "https://registry.yarnpkg.com/idb/-/idb-7.1.1.tgz#d910ded866d32c7ced9befc5bfdf36f572ced72b"
-  integrity sha512-gchesWBzyvGHRO9W8tzUWFDycow5gwjvFKfyV9FF32Y7F50yZMp7mP+T2mJIWFx49zicqyC4uefHM17o6xKIVQ==
+idb@^8.0.3, idb@^8.0.4:
+  version "8.0.4"
+  resolved "https://registry.yarnpkg.com/idb/-/idb-8.0.4.tgz#95405f3d62c81df23024c01cbb59d38494ecaa0b"
+  integrity sha512-jd0ITCrN+Zah4J7R/Z2jnR3W7A4BXDAjmo62MwWuSjxCiueUAf7X5rbodEdidWzeknwXHmLpdZkoiiCppNi30Q==
 
 ieee754@^1.2.1:
   version "1.2.1"

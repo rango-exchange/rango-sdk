@@ -1,0 +1,60 @@
+{
+  "name": "@rango-dev/sdk-persistor",
+  "version": "0.0.0",
+  "description": "Ready-made Execution persistors for the Rango Exchange SDK",
+  "license": "GPL-3.0",
+  "author": "rango.exchange",
+  "type": "module",
+  "main": "./dist/mod.js",
+  "types": "./dist/mod.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/mod.d.ts",
+      "default": "./dist/mod.js"
+    }
+  },
+  "files": [
+    "dist",
+    "src",
+    "!src/**/*.test.ts",
+    "CHANGELOG.md",
+    "README.md",
+    "LICENSE"
+  ],
+  "sideEffects": false,
+  "engines": {
+    "node": ">=24"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/rango-exchange/rango-sdk.git",
+    "directory": "packages/sdk-persistor"
+  },
+  "homepage": "https://github.com/rango-exchange/rango-sdk",
+  "bugs": {
+    "url": "https://github.com/rango-exchange/rango-sdk/issues"
+  },
+  "scripts": {
+    "build": "yarn run rangutopia library build",
+    "clean": "rm -rf ./dist",
+    "test": "vitest run",
+    "lint": "eslint src tests --fix",
+    "format": "prettier --write './**/*.{js,jsx,ts,tsx,css,md,json}' --config ../../.prettierrc.json --ignore-path ../../.prettierignore"
+  },
+  "dependencies": {
+    "idb": "^8.0.4"
+  },
+  "peerDependencies": {
+    "@rango-dev/sdk": "^0.1.0"
+  },
+  "devDependencies": {
+    "@rango-dev/queue-manager-core": "0.0.0-experimental-e3ea8bc1-20261207",
+    "@rango-dev/sdk": "^0.1.0",
+    "fake-indexeddb": "^6.2.6",
+    "rango-types": "^0.7.0",
+    "vitest": "^4.1.5"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}
