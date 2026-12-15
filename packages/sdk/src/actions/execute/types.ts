@@ -224,8 +224,6 @@ type PrerequisiteOf<T extends TransactionPrerequisite['type']> = Extract<
 export type SignAndSendResult = {
   /** The sent transaction's hash. */
   hash: string
-  /** A live response that `wait` gets back in the same page. */
-  response?: unknown
   /** `true` when the hash is provisional and `wait` will return the real one. */
   hashRequiringUpdate?: boolean
 }
@@ -264,8 +262,9 @@ export interface EvmWallet {
   /** Resolve with the hash to follow, or the same `hash` when you have no signer for it. */
   wait?(req: {
     hash: string
-    response?: unknown
-  }): Promise<{ hash: string; response?: unknown }>
+    /** The step's chain ID from the Blockchain list, hex as in its EVM `chainId`; absent when the SDK couldn't resolve it. */
+    chainId?: string
+  }): Promise<{ hash: string }>
   /** Answer the allowance the wallet already grants as a decimal string, or `null` for nothing. */
   getAllowance(req: {
     prerequisite: PrerequisiteOf<'EVM_APPROVE'>

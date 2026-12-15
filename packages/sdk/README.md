@@ -231,9 +231,9 @@ No request carries the address: sign with the wallet's active account. A method 
 - `getAccount`: answer the account the wallet will sign with, or `null` when it isn't connected. Never prompt.
 - `getChainId`: answer the wallet's chain ID, hex or decimal.
 - `switchChain`: switch to `chainId`, or reject when the wallet can't. On `evm`, `chain` describes the chain as EIP-3085 does without `chainId`, so a wallet that doesn't know the chain can add `{ chainId, ...chain }` first.
-- `signAndSend`: sign and send `tx` and resolve with `{ hash, response?, hashRequiringUpdate? }`; a Stellar `signAndSend` resolves only once the network accepted it.
+- `signAndSend`: sign and send `tx` and resolve with `{ hash, hashRequiringUpdate? }`; a Stellar `signAndSend` resolves only once the network accepted it.
 - `signTypedData`: optional, called only for Hyperliquid actions. Sign ethers' `{ domain, types, value }` on `chainId` and answer the `0x` signature. Without it, a Hyperliquid entry fails.
-- `wait`: resolve with the hash to follow, or the same `hash` when you have no signer for it, such as after a reload.
+- `wait`: resolve with the hash to follow, or the same `hash` when you have no signer for it, such as after a reload. `chainId` is the step's chain ID from the Blockchain list, hex, so you can wait on the step's chain rather than the wallet's current one; it's absent when the SDK couldn't load the list.
 - `getAllowance` and `getTrustline`: answer what the wallet already grants as a decimal string, or `null` for nothing.
 - `buildTransaction`: on `evm` and `tron`, build the approve; on `xrpl` and `stellar`, build the trustline with the `limit` given. Build it as plain data, without prompting.
 - `getTransactionInfo`: on `evm`, answer `'pending'`, `'success'` or `'failed'` from the receipt; on `tron` and `xrpl`, answer what the chain says, as it is.

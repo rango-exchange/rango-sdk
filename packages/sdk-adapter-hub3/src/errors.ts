@@ -40,16 +40,22 @@ export async function tryRunAndRejectWithWalletPortError<T>(
   }
 }
 
-function convertToWalletPortError(error: unknown): WalletPortError {
+export function convertSignerErrorToWalletPortError(
+  error: SignerError,
+): WalletPortError {
+  const type = WALLET_PORT_ERROR_TYPE_BY_SIGNER_ERROR_CODE[error.code]
+  const errorDetail = getErrorDetail(error)
+  return errorDetail === null
+    ? new WalletPortError(type, error.message)
+    : new WalletPortError(type, errorDetail.message, {
+        metadata: { detail: errorDetail.detail },
+        cause: error,
+      })
+}
+
+export function convertToWalletPortError(error: unknown): WalletPortError {
   if (error != null && SignerError.isSignerError(error)) {
-    const type = WALLET_PORT_ERROR_TYPE_BY_SIGNER_ERROR_CODE[error.code]
-    const errorDetail = getErrorDetail(error)
-    return errorDetail === null
-      ? new WalletPortError(type, error.message)
-      : new WalletPortError(type, errorDetail.message, {
-          metadata: { detail: errorDetail.detail },
-          cause: error,
-        })
+    return convertSignerErrorToWalletPortError(error)
   }
   if (isUserRejectedError(error)) {
     return new WalletPortError(

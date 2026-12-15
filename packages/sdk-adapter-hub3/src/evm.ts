@@ -1,7 +1,6 @@
+import type { EvmNamespaces } from './evmSigning.js'
 import type { Provider } from '@hub3js/core'
-import type { EvmActions } from '@hub3js/evm'
-import type { EvmWallet, SignAndSendResult } from '@rango-dev/sdk'
-import type { mainAPI } from 'rango-types'
+import type { EvmWallet } from '@rango-dev/sdk'
 
 import { utils } from '@hub3js/evm'
 import {
@@ -11,9 +10,16 @@ import {
 import { TransactionType } from 'rango-types'
 
 import { tryRunAndRejectWithWalletPortError } from './errors.js'
-import { findSigner, getFirstAccount, getNamespace } from './utils.js'
+import {
+  convertToViemTypedData,
+  throwIfHyperliquidSignatureIsInvalid,
+  trySignAndSendEvmTransaction,
+  trySignEvmTypedData,
+  tryWaitForEvmTransaction,
+} from './evmSigning.js'
+import { getFirstAccount, getNamespace } from './utils.js'
 
-export type EvmNamespaces = { evm: EvmActions }
+export type { EvmNamespaces } from './evmSigning.js'
 export type EvmProvider = Provider<EvmNamespaces>
 
 const NAMESPACE_KEY = 'evm'
@@ -50,29 +56,23 @@ export function hub3EvmAdapter(provider: EvmProvider): EvmWallet {
             `The hub3 provider "${provider.id}" has no connected "${NAMESPACE_KEY}" account to sign with.`,
           )
         }
-        const signer = await findSigner<EvmNamespaces, mainAPI.EvmTransaction>(
-          provider,
-          TransactionType.EVM,
-        )
-        const { hash, response } = await signer.signAndSendTx(
+        // The SDK switches the chain before every EVM sign, so the chain isn't checked again here.
+        const { hash } = await trySignAndSendEvmTransaction(
+          namespace,
           tx,
           address,
-          await namespace.getChainId(),
+          null,
         )
-        return buildSignAndSendResult(hash, response)
+        return { hash }
       })
     },
-    async wait({ hash, response }) {
+    async wait({ hash, chainId }) {
       return tryRunAndRejectWithWalletPortError(async () => {
-        const signer = await findSigner<EvmNamespaces, mainAPI.EvmTransaction>(
-          provider,
-          TransactionType.EVM,
+        return tryWaitForEvmTransaction(
+          getNamespace(provider, NAMESPACE_KEY),
+          hash,
+          chainId,
         )
-        if (signer.wait === undefined) {
-          return { hash }
-        }
-        const chainId = await getNamespace(provider, NAMESPACE_KEY).getChainId()
-        return signer.wait(hash, chainId, response)
       })
     },
     async getAllowance({ prerequisite }) {
@@ -125,27 +125,29 @@ export function hub3EvmAdapter(provider: EvmProvider): EvmWallet {
         }
       })
     },
-    async signTypedData({ typedData, chainId }) {
+    async signTypedData({ typedData }) {
       return tryRunAndRejectWithWalletPortError(async () => {
         const namespace = getNamespace(provider, NAMESPACE_KEY)
-        // The request carries no swap wallet; hub3's EVM signer signs with the active account anyway.
+        // The request carries no swap wallet, so the Active account signs.
         const address = getFirstAccount(namespace)
         if (address === null) {
           throw new Error(
             `The hub3 provider "${provider.id}" has no connected "${NAMESPACE_KEY}" account to sign with.`,
           )
         }
-        const signer = await findSigner<EvmNamespaces, mainAPI.EvmTransaction>(
-          provider,
-          TransactionType.EVM,
-        )
-        if (signer.signTypedData === undefined) {
+        if (!('signTypedData' in namespace)) {
           throw new WalletPortError(
             WalletPortErrorTypes.EIP1193.UNSUPPORTED_METHOD,
-            'The wallet’s EVM signer cannot sign typed data.',
+            'The wallet’s hub3 "evm" namespace cannot sign typed data.',
           )
         }
-        return signer.signTypedData(typedData, address, chainId)
+        const signature = await trySignEvmTypedData(
+          namespace,
+          convertToViemTypedData(typedData),
+          address,
+        )
+        throwIfHyperliquidSignatureIsInvalid(signature)
+        return signature
       })
     },
   }
@@ -161,19 +163,4 @@ function isReceiptNotFound(error: unknown): boolean {
     cause = cause.cause
   }
   return false
-}
-
-// A signer may answer a provisional hash (`hashRequiringUpdate: true` in `response`); `wait` then answers the real one.
-function buildSignAndSendResult(
-  hash: string,
-  response: unknown,
-): SignAndSendResult {
-  const isHashRequiringUpdate =
-    typeof response === 'object' &&
-    response !== null &&
-    'hashRequiringUpdate' in response &&
-    response.hashRequiringUpdate === true
-  return isHashRequiringUpdate
-    ? { hash, response, hashRequiringUpdate: true }
-    : { hash, response }
 }
