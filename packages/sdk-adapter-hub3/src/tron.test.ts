@@ -44,7 +44,6 @@ type TronTransaction = mainAPI.TronTransaction
 type AllowanceParams = Parameters<TronActions['getAllowance']>[0]
 type ApproveParams = Parameters<TronActions['buildApproveTransaction']>[0]
 type Built = Awaited<ReturnType<TronActions['buildApproveTransaction']>>
-type Info = Awaited<ReturnType<TronActions['getUnconfirmedTransactionInfo']>>
 
 const PROVIDER_ID = 'test-wallet'
 const CHAINS = [...evmBlockchains, tronChain()]
@@ -54,7 +53,7 @@ const ALLOWANCE_READ_INTERVAL_MS = 3_000
 const APPROVE_HASH = 'approve-hash'
 const SWAP_HASH = '0xhash1'
 // A TronWeb-built approve's raw data, with a field the Rango types leave out.
-const RAW_DATA: Built['raw_data'] = fromAny({
+const RAW_DATA: mainAPI.TrxRawData = fromAny({
   contract: [
     {
       parameter: {
@@ -166,10 +165,10 @@ async function next<T>(answers: (T | Error)[]): Promise<T> {
   return answer
 }
 
-// `built` as hub3 may answer it, without `raw_data_hex`, `visible` and `__payload__`. Removed at runtime, with no cast.
+// `built` as hub3 may answer it, without `visible` and `__payload__`. Removed at runtime, with no cast.
 function withoutOptionalFields(built: Built): Built {
   const bare = { ...built }
-  for (const key of ['raw_data_hex', 'visible', '__payload__']) {
+  for (const key of ['visible', '__payload__']) {
     Reflect.deleteProperty(bare, key)
   }
   return bare
@@ -178,7 +177,7 @@ function withoutOptionalFields(built: Built): Built {
 /*
  * A real hub3 provider whose `tron` namespace is stubbed by `wallet`: its state holds `wallet`'s connection and
  * accounts, set once the provider is built, `connect` counts a connect, and `getAllowance`, `buildApproveTransaction`
- * and `getUnconfirmedTransactionInfo` record their argument and answer `wallet`'s next answer. Its `signers` metadata
+ * and `getTransactionInfo` record their argument and answer `wallet`'s next answer. Its `signers` metadata
  * property answers `wallet.signers`.
  */
 function buildProvider(wallet: Wallet) {
@@ -195,9 +194,9 @@ function buildProvider(wallet: Wallet) {
       wallet.buildCalls.push(params)
       return next<Built>(wallet.builds)
     })
-    .action('getUnconfirmedTransactionInfo', async (_context, txID) => {
+    .action('getTransactionInfo', async (_context, txID) => {
       wallet.infoReads.push(txID)
-      return fromAny<Info, TronInfo>(await next<TronInfo>(wallet.infos))
+      return next<TronInfo>(wallet.infos)
     })
     .build()
   const provider = new ProviderBuilder(PROVIDER_ID, { store: createStore() })
@@ -438,7 +437,7 @@ describe('hub3TronAdapter', () => {
       )
     })
 
-    test('whose approve hub3 builds without `raw_data_hex`, `visible` and `__payload__` signs it with `null`, `false` and `{}` for them', async () => {
+    test('whose approve hub3 builds without `visible` and `__payload__` signs it with `false` and `{}` for them', async () => {
       const { signer, signAndSendTx } = buildSigner()
       const wallet = buildWallet({
         signers: buildSigners(signer),
@@ -451,7 +450,7 @@ describe('hub3TronAdapter', () => {
       expect(signAndSendTx.mock.calls[0]).toEqual([
         signedApprove({
           raw_data: RAW_DATA,
-          raw_data_hex: null,
+          raw_data_hex: '0a02abcd',
           visible: false,
           __payload__: {},
         }),
