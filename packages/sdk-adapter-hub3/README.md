@@ -16,12 +16,12 @@ yarn add @rango-dev/sdk-adapter-hub3 # or: npm install @rango-dev/sdk-adapter-hu
 | Namespace  | Import from                            | Adapter               | Reads the hub3 namespace | Install                                   |
 | ---------- | -------------------------------------- | --------------------- | ------------------------ | ----------------------------------------- |
 | `evm`      | `@rango-dev/sdk-adapter-hub3/evm`      | `hub3EvmAdapter`      | `evm`                    | `@hub3js/evm`                             |
-| `solana`   | `@rango-dev/sdk-adapter-hub3/solana`   | `hub3SolanaAdapter`   | `solana`                 | `@hub3js/solana`                          |
+| `solana`   | `@rango-dev/sdk-adapter-hub3/solana`   | `hub3SolanaAdapter`   | `solana`                 | `@hub3js/solana@^0.7.0`                   |
 | `starknet` | `@rango-dev/sdk-adapter-hub3/starknet` | `hub3StarknetAdapter` | `starknet`               | `@hub3js/starknet`                        |
 | `ton`      | `@rango-dev/sdk-adapter-hub3/ton`      | `hub3TonAdapter`      | `ton`                    | `@hub3js/tvm`                             |
 | `sui`      | `@rango-dev/sdk-adapter-hub3/sui`      | `hub3SuiAdapter`      | `sui`                    | `@hub3js/sui`                             |
 | `bip122`   | `@rango-dev/sdk-adapter-hub3/bip122`   | `hub3Bip122Adapter`   | `utxo`                   | `@hub3js/bip122`                          |
-| `tron`     | `@rango-dev/sdk-adapter-hub3/tron`     | `hub3TronAdapter`     | `tron`                   | `@hub3js/tron`                            |
+| `tron`     | `@rango-dev/sdk-adapter-hub3/tron`     | `hub3TronAdapter`     | `tron`                   | `@hub3js/tron@^0.3.0`                     |
 | `xrpl`     | `@rango-dev/sdk-adapter-hub3/xrpl`     | `hub3XrplAdapter`     | `xrpl`                   | `@hub3js/xrpl`, `xrpl`                    |
 | `stellar`  | `@rango-dev/sdk-adapter-hub3/stellar`  | `hub3StellarAdapter`  | `stellar`                | `@hub3js/stellar`, `@stellar/stellar-sdk` |
 

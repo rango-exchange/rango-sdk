@@ -44,7 +44,6 @@ type TronTransaction = mainAPI.TronTransaction
 type AllowanceParams = Parameters<TronActions['getAllowance']>[0]
 type ApproveParams = Parameters<TronActions['buildApproveTransaction']>[0]
 type Built = Awaited<ReturnType<TronActions['buildApproveTransaction']>>
-type Info = Awaited<ReturnType<TronActions['getUnconfirmedTransactionInfo']>>
 
 const PROVIDER_ID = 'test-wallet'
 const CHAINS = [...evmBlockchains, tronChain()]
@@ -54,7 +53,7 @@ const ALLOWANCE_READ_INTERVAL_MS = 3_000
 const APPROVE_HASH = 'approve-hash'
 const SWAP_HASH = '0xhash1'
 // A TronWeb-built approve's raw data, with a field the Rango types leave out.
-const RAW_DATA: Built['raw_data'] = fromAny({
+const RAW_DATA: mainAPI.TrxRawData = fromAny({
   contract: [
     {
       parameter: {
@@ -178,7 +177,7 @@ function withoutOptionalFields(built: Built): Built {
 /*
  * A real hub3 provider whose `tron` namespace is stubbed by `wallet`: its state holds `wallet`'s connection and
  * accounts, set once the provider is built, `connect` counts a connect, and `getAllowance`, `buildApproveTransaction`
- * and `getUnconfirmedTransactionInfo` record their argument and answer `wallet`'s next answer. Its `signers` metadata
+ * and `getTransactionInfo` record their argument and answer `wallet`'s next answer. Its `signers` metadata
  * property answers `wallet.signers`.
  */
 function buildProvider(wallet: Wallet) {
@@ -195,9 +194,9 @@ function buildProvider(wallet: Wallet) {
       wallet.buildCalls.push(params)
       return next<Built>(wallet.builds)
     })
-    .action('getUnconfirmedTransactionInfo', async (_context, txID) => {
+    .action('getTransactionInfo', async (_context, txID) => {
       wallet.infoReads.push(txID)
-      return fromAny<Info, TronInfo>(await next<TronInfo>(wallet.infos))
+      return next<TronInfo>(wallet.infos)
     })
     .build()
   const provider = new ProviderBuilder(PROVIDER_ID, { store: createStore() })
@@ -613,29 +612,6 @@ describe('hub3TronAdapter', () => {
       adapter.getTransactionInfo({ hash: 'approve-tx' }),
     ).resolves.toBe(info)
     expect(wallet.infoReads).toEqual(['approve-tx'])
-  })
-
-  test('`getTransactionInfo` reads hub3’s `getTransactionInfo` when the namespace has no `getUnconfirmedTransactionInfo`, as @hub3js/tron 0.3 does', async () => {
-    const info = { blockNumber: 3, receipt: { result: 'SUCCESS' } }
-    const reads: string[] = []
-    const namespace = new NamespaceBuilder<{
-      getTransactionInfo: (txID: string) => Promise<TronInfo>
-    }>('tron', PROVIDER_ID)
-      .action('getTransactionInfo', async (_context, txID) => {
-        reads.push(txID)
-        return info
-      })
-      .build()
-    const provider = new ProviderBuilder(PROVIDER_ID, { store: createStore() })
-      .config('metadata', { name: 'Test wallet', icon: '', extensions: {} })
-      .add('tron', namespace)
-      .build()
-    const adapter = hub3TronAdapter(fromAny(provider))
-
-    await expect(
-      adapter.getTransactionInfo({ hash: 'approve-tx' }),
-    ).resolves.toBe(info)
-    expect(reads).toEqual(['approve-tx'])
   })
 
   test('`getAllowance`, `buildTransaction` and `getTransactionInfo` reject hub3’s user-rejected error as a WalletPortError 4001 whose cause is the original', async () => {
