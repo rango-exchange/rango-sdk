@@ -3,6 +3,7 @@ import type {
   BlockReason,
   ExecutionConfig,
   ExecutionEngine,
+  ExecutionPersistor,
   HistoryItem,
 } from './types.js'
 import type { Cache } from '../../cache/mod.js'
@@ -20,7 +21,7 @@ export async function createExecutionEngine(
 ): Promise<ExecutionEngine> {
   // A dynamic import, so apps that never execute don't bundle core.
   const { Manager } = await import('@rango-dev/queue-manager-core')
-  const { getWallet, emitter, pauseOnStart } = config
+  const { getWallet, emitter, pauseOnStart, persistor } = config
   const { promise: firstLoadDone, resolve: resolveFirstLoad } =
     Promise.withResolvers<void>()
   // Core runs a queue's next task even while paused, so every task checks this first.
@@ -107,6 +108,16 @@ export async function createExecutionEngine(
    */
   const managerContext: { current: SdkContext } = { current: context }
 
+  const guardedPersistor: ExecutionPersistor = {
+    add: async (data) => persistor.add(data),
+    update: async (id, data) => {
+      const update = async (): Promise<void> => persistor.update(id, data)
+      await update().catch(() => undefined)
+    },
+    delete: async (id) => persistor.delete(id),
+    getAll: async () => persistor.getAll(),
+  }
+
   const manager: Manager = new Manager({
     queuesDefs: [queueDefinition],
     isPaused: isClientPaused,
@@ -124,6 +135,7 @@ export async function createExecutionEngine(
         emit.loaded()
       },
     },
+    persistor: guardedPersistor,
   })
 
   // The flag is set first: `pause()` syncs on `window.setInterval`, which throws where there is no `window`.

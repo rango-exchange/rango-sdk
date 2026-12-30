@@ -19,7 +19,7 @@ import { RangoClient } from '@rango-dev/sdk'
 const client = new RangoClient({ apiKey: 'YOUR_API_KEY' })
 ```
 
-`baseUrl` defaults to `https://api.rango.exchange`. To run swaps, add an `execution` config with a `getWallet`; see [Execution](#execution).
+`baseUrl` defaults to `https://api.rango.exchange`. To run swaps, add an `execution` config with a `getWallet` and a `persistor`; see [Execution](#execution).
 
 The package keeps no client of its own. To share one, export it from a module of yours and import it where you need it:
 
@@ -142,24 +142,41 @@ Everything is copied in and out, so changing a result never changes what the cli
 
 ## Execution
 
-The execution methods run a confirmed **Route** to a finished swap, in the browser. For each step, `execute()` creates its transaction, has your wallet sign it, and follows its status until it succeeds, then starts the next step. Each **Execution** is stored in IndexedDB under the **Route**'s request ID, so it survives a reload; progress arrives as [events](#events) and in [`history`](#history).
+The execution methods run a confirmed **Route** to a finished swap, in the browser. For each step, `execute()` creates its transaction, has your wallet sign it, and follows its status until it succeeds, then starts the next step. Each **Execution** is stored by your [persistor](#persistor) under the **Route**'s request ID, so it survives a reload when the persistor does; progress arrives as [events](#events) and in [`history`](#history).
 
 ### Setup
 
 ```ts
 export const client = new RangoClient({
   apiKey: 'YOUR_API_KEY',
-  execution: { getWallet, emitter: mitt<ExecutionEvents>() },
+  execution: {
+    getWallet,
+    persistor: buildIndexedDBPersistor(),
+    emitter: mitt<ExecutionEvents>(),
+  },
 })
 ```
 
 `execution` (`ExecutionConfig`) takes:
 
 - `getWallet` (`GetWallet`), required: answers the user's wallet for a namespace; see [Wallet port](#wallet-port).
+- `persistor` (`ExecutionPersistor`), required: keeps the **Executions**; see [Persistor](#persistor).
 - `emitter` (`Emitter<ExecutionEvents>`), optional: receives the [events](#events) of every **Execution**; a mitt emitter fits as it is.
 - `pauseOnStart`, optional: `true` builds the execution engine paused, for an app in several tabs; see [`pause()` and `resume()`](#pause-and-resume).
 
-Build one execution client per page, and don't run other `@rango-dev/queue-manager-core` apps on the same origin: they share one database. Execution is browser only: in Node, `quotes()`, `confirm()` and `quote()` work, and `execute()` throws `REQUEST_FAILED`.
+### Persistor
+
+The SDK keeps no **Executions** itself: the `persistor` keeps each **Execution** as a `PersistedExecution`, whose `storage` is the `ExecutionRecord` that [`history`](#history) reads. `update` isn't awaited: a failure is ignored, so log it yourself.
+
+For IndexedDB, [`@rango-dev/sdk-persistor`](https://www.npmjs.com/package/@rango-dev/sdk-persistor)'s `buildIndexedDBPersistor()` returns a ready persistor:
+
+```ts
+import { buildIndexedDBPersistor } from '@rango-dev/sdk-persistor'
+
+const persistor = buildIndexedDBPersistor()
+```
+
+Any other `ExecutionPersistor` works as well.
 
 ### Wallet port
 
@@ -304,7 +321,7 @@ Each execution method throws only `SdkError`, apart from an error your `emitter`
 
 - `INVALID_INPUT`: `execution` `MISSING` from every execution method on a client built with no `execution` config. From `execute()`: `requestId` `NOT_FOUND` (no confirmed **Route** and no stored **Execution**, such as a **Quote** from `quote()` that was never confirmed), or `options` `MISSING`.
 - `CLIENT_PAUSED`, from `execute()` of a new **Route** or from `cancel()`, in a paused client: nothing is stored and a **Route** stays confirmed, so call `resume()`, then call the method again.
-- `REQUEST_FAILED`: the execution engine can't be loaded, `execute()` can't store the **Execution**, `pause()` can't pause, or `delete()` can't remove it, with core's error as `cause`.
+- `REQUEST_FAILED`: the execution engine can't be loaded, `execute()` can't store the **Execution**, `pause()` can't pause, or `delete()` can't remove it, with core's error as `cause`. When `execute()` can't store the **Execution**, nothing runs, so call it again with the same options.
 
 A swap that fails while it runs is never thrown: the **Execution** ends `FAILED` (or `CANCELED`) with `{ reasonCode, message, detail }` (`ExecutionFailure`) in `_storage.failure`.
 
