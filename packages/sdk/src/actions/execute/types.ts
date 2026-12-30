@@ -57,7 +57,7 @@ export type PersistedExecution = Omit<PersistedQueue, 'storage'> & {
 export interface ExecutionPersistor {
   /** Skips an id it already holds. */
   add(data: PersistedExecution): Promise<void>
-  /** Merges into the row; skips a missing one. Must not reject. */
+  /** Merges into the row; skips a missing one. Not awaited: a failure is ignored, so log it yourself. */
   update(id: string, data: Partial<PersistedExecution>): Promise<void>
   /** Skips a missing row. */
   delete(id: string): Promise<void>

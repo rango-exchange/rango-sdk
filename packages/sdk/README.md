@@ -166,7 +166,7 @@ export const client = new RangoClient({
 
 ### Persistor
 
-The SDK keeps no **Executions** itself: the `persistor` keeps each **Execution** as a `PersistedExecution`, whose `storage` is the `ExecutionRecord` that [`history`](#history) reads. `update` must not reject: it isn't awaited. The SDK ignores a rejection, so catch and log failures yourself.
+The SDK keeps no **Executions** itself: the `persistor` keeps each **Execution** as a `PersistedExecution`, whose `storage` is the `ExecutionRecord` that [`history`](#history) reads. `update` isn't awaited: a failure is ignored, so log it yourself.
 
 For IndexedDB, [`@rango-dev/sdk-persistor`](https://www.npmjs.com/package/@rango-dev/sdk-persistor)'s `buildIndexedDBPersistor()` returns a ready persistor:
 
