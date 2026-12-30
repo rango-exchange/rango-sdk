@@ -22,8 +22,10 @@ export async function createExecutionEngine(
   // A dynamic import, so apps that never execute don't bundle core.
   const { Manager } = await import('@rango-dev/queue-manager-core')
   const { getWallet, emitter, pauseOnStart, persistor } = config
-  const { promise: firstLoadDone, resolve: resolveFirstLoad } =
-    Promise.withResolvers<void>()
+  let resolveFirstLoad = (): void => undefined
+  const firstLoadDone = new Promise<void>((resolve) => {
+    resolveFirstLoad = resolve
+  })
   // Core runs a queue's next task even while paused, so every task checks this first.
   let isClientPaused = pauseOnStart === true
 
