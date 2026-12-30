@@ -109,18 +109,17 @@ async function tryPollStepStatusUntilFinished(
 }
 
 /*
- * The Blockchain list is read only to replace a stored link, before the write. A rejected `wait` still tells the
- * server the hash, with one status call that isn't awaited. `null` once the Execution is canceled.
+ * A failed chain ID lookup gives `wait` no chain ID rather than failing the swap. A rejected `wait` still reports the
+ * hash to the server. `null` once the Execution is canceled.
  */
 async function waitForFinalEvmHash(
   actions: SdkActions<'SDK_EXECUTE_TRANSACTION'>,
   hash: string,
 ): Promise<string | null> {
-  const { httpClient, signResponsesAwaitingWait } = actions.context
+  const { httpClient } = actions.context
   const { transactionId } = actions.getCurrentTask().payload
   const storage = actions.getStorage()
   const { requestId } = storage.data
-  const signResponseKey = `${requestId}/${transactionId}`
   const { data: entryTx } = storage.transactions[transactionId]
   if (entryTx.type !== 'tx' || entryTx.value.type !== TransactionType.EVM) {
     return hash
@@ -130,11 +129,22 @@ async function waitForFinalEvmHash(
   if (evm.wait === undefined) {
     return hash
   }
-  const signResponse = signResponsesAwaitingWait.get(signResponseKey)
-  signResponsesAwaitingWait.delete(signResponseKey)
+  const chainId = await loadBlockchainMetaOf(
+    actions,
+    requiredWallet.blockchain,
+  ).then(
+    (blockchainMeta) =>
+      blockchainMeta.type === TransactionType.EVM
+        ? blockchainMeta.chainId
+        : undefined,
+    () => undefined,
+  )
+  if (isCanceledOrPaused(actions)) {
+    return null
+  }
   let waitResult: { hash: string }
   try {
-    waitResult = await evm.wait({ hash, response: signResponse })
+    waitResult = await evm.wait({ hash, chainId })
   } catch (error) {
     if (!isCanceledOrPaused(actions)) {
       const { step } = actions.getStorage().transactions[transactionId]

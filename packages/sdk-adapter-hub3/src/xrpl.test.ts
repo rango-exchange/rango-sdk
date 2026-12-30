@@ -148,7 +148,7 @@ function buildSigner() {
     async (tx) => {
       const hash =
         tx.data.TransactionType === 'TrustSet' ? TRUST_SET_HASH : SWAP_HASH
-      return { hash, response: { hash } }
+      return { hash }
     },
   )
   const signer: GenericSigner<XrplTx> = {

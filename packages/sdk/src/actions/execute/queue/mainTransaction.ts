@@ -34,7 +34,6 @@ export async function gateSignAndProveMainTransaction(
   actions: SdkActions<'SDK_EXECUTE_TRANSACTION'>,
   mainTx: Transaction,
 ): Promise<TaskResult> {
-  const { context } = actions
   let gated: GatedMainTransaction
   switch (mainTx.type) {
     case TransactionType.HYPERLIQUID:
@@ -114,18 +113,6 @@ export async function gateSignAndProveMainTransaction(
   if (signedMainTx === null) {
     return []
   }
-  const isWaitedByItsWallet =
-    mainTx.type === TransactionType.EVM &&
-    readWallet(actions, 'evm').wait !== undefined
-  if (isWaitedByItsWallet) {
-    const { transactionId } = actions.getCurrentTask().payload
-    const { requestId } = actions.getStorage().data
-    context.signResponsesAwaitingWait.set(
-      `${requestId}/${transactionId}`,
-      signedMainTx.response,
-    )
-  }
-
   return waitForHashThenPollStepStatus(actions, signedMainTx.walletResult.hash)
 }
 

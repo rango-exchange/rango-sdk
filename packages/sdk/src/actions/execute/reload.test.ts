@@ -485,7 +485,26 @@ describe('after a reload', () => {
     expectNotReported(events)
   })
 
-  test('a resumed wait loads no Blockchain list: one that fails to load does not fail a swap wait answers with the same hash', async () => {
+  test("a resumed wait gets the step's chain ID from the Blockchain list", async () => {
+    httpClient.checkStatus.mockReset()
+    httpClient.checkStatus.mockImplementation(hang)
+    const { client } = await createExecutionClient(recordingNamespaces())
+    await start(client)
+
+    reloadOn(factory)
+    scriptLegacy()
+    const port = waitingNamespaces()
+    const { client: loaded, requests } = await createExecutionClient(port)
+    await loaded.resume()
+    await settle()
+
+    expect(requests).toEqual([
+      ['evm', 'wait', { hash: '0xhash1', chainId: '0x1' }],
+    ])
+    expect((await historyOf(loaded))?._queue.status).toBe('SUCCESS')
+  })
+
+  test('a Blockchain list that fails to load before a resumed wait gives it no chain ID and does not fail a swap wait answers with the same hash', async () => {
     httpClient.checkStatus.mockReset()
     httpClient.checkStatus.mockImplementation(hang)
     const { client } = await createExecutionClient(recordingNamespaces())
@@ -500,9 +519,9 @@ describe('after a reload', () => {
     await loaded.resume()
     await settle()
 
-    expect(httpClient.getBlockchains).not.toHaveBeenCalled()
+    expect(httpClient.getBlockchains).toHaveBeenCalledTimes(1)
     expect(requests).toEqual([
-      ['evm', 'wait', { hash: '0xhash1', response: undefined }],
+      ['evm', 'wait', { hash: '0xhash1', chainId: undefined }],
     ])
     expect(httpClient.checkStatus).toHaveBeenLastCalledWith({
       requestId: 'request-1',
@@ -535,8 +554,11 @@ describe('after a reload', () => {
     await settle()
     await advance(POLL_INTERVAL_MS * 2)
 
-    expect(port.wallet.evm.wait).toHaveBeenCalledTimes(1)
-    expect(httpClient.getBlockchains).toHaveBeenCalledTimes(1)
+    expect(port.wallet.evm.wait.mock.calls).toEqual([
+      [{ hash: '0xhash1', chainId: undefined }],
+    ])
+    // Once before `wait`, giving it no chain ID, and once for the link, failing the swap.
+    expect(httpClient.getBlockchains).toHaveBeenCalledTimes(2)
     const view = await historyOf(loaded)
     expect(view?._queue.status).toBe('FAILED')
     expect(view?._storage.failure).toEqual({

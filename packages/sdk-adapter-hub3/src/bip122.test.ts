@@ -122,7 +122,7 @@ function bip122Port(wallet: Wallet): Bip122Wallets {
 
 function buildSigner(hash: string) {
   const signAndSendTx = vi.fn<GenericSigner<Transaction>['signAndSendTx']>(
-    async () => ({ hash, response: { hash } }),
+    async () => ({ hash }),
   )
   const signer: GenericSigner<Transaction> = {
     signMessage: async () => '',

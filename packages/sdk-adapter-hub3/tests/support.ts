@@ -1067,10 +1067,9 @@ export function stubHyperliquid({
 
 type SignAndSendResult = {
   hash: string
-  response?: unknown
   hashRequiringUpdate?: boolean
 }
-type WaitResult = { hash: string; response?: unknown }
+type WaitResult = { hash: string }
 type TxOf<T extends LegacySdk.TransactionType> = Extract<
   LegacySdk.Transaction,
   { type: T }
@@ -1112,7 +1111,7 @@ export type EvmNamespace = {
   getChainId(): Promise<string | null>
   switchChain(req: { chainId: string }): Promise<void>
   signAndSend(req: { tx: EvmTx }): Promise<SignAndSendResult>
-  wait?(req: { hash: string; response?: unknown }): Promise<WaitResult>
+  wait?(req: { hash: string; chainId?: string }): Promise<WaitResult>
   getAllowance(req: { prerequisite: EvmApprove }): Promise<string | null>
   buildTransaction(req: { prerequisite: EvmApprove }): Promise<EvmTx>
   getTransactionInfo(req: { hash: string }): Promise<EvmInfo>
