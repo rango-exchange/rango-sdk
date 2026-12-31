@@ -12,7 +12,7 @@ import type { Manager } from '@rango-dev/queue-manager-core'
 
 import { loadBlockchains } from '../quote/mod.js'
 
-import { queueDefinition } from './queue/mod.js'
+import { createEvmTurn, queueDefinition } from './queue/mod.js'
 
 export async function createExecutionEngine(
   config: ExecutionConfig,
@@ -96,6 +96,7 @@ export async function createExecutionEngine(
     emit,
     isPaused: () => isClientPaused,
     runController: new AbortController(),
+    evmTurn: createEvmTurn(),
     view,
     getQueueStatus: (requestId) => {
       const queue: StoredQueue | undefined = manager.get(requestId)
@@ -143,6 +144,7 @@ export async function createExecutionEngine(
   const pause = (): void => {
     isClientPaused = true
     managerContext.current.runController.abort()
+    context.evmTurn.releaseAll()
     managerContext.current = {
       ...managerContext.current,
       runController: new AbortController(),

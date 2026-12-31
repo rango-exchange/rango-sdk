@@ -537,7 +537,13 @@ export type StepEvent =
     }
   | {
       type: 'tx_execution'
-      status: 'create_tx' | 'switch_network' | 'send_tx' | 'tx_sent'
+      status:
+        | 'create_tx'
+        | 'wait_for_evm_wallet'
+        | 'evm_wallet_free'
+        | 'switch_network'
+        | 'send_tx'
+        | 'tx_sent'
     }
   | {
       type: 'tx_execution_blocked'

@@ -38,6 +38,7 @@ export async function cancelExecution(
   }
   stored.actions.cancel()
   storeExecutionFailure(stored.actions, failure)
+  context.evmTurn.release(requestId)
   reportAndEmitExecutionFailure(
     context,
     stored.actions.getStorage(),

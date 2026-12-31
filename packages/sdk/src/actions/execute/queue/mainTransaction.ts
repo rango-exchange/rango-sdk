@@ -3,10 +3,11 @@ import type {
   GatedMainTransaction,
   HyperliquidTransaction,
   SdkActions,
+  SignedEntryResult,
   TaskResult,
   TransferTransaction,
 } from './types.js'
-import type { SignAndSendResult } from '../mod.js'
+import type { BlockReason, SignAndSendResult } from '../mod.js'
 import type { Transaction } from 'rango-sdk'
 
 import { TransactionType } from 'rango-types'
@@ -15,6 +16,7 @@ import {
   buildEvmChainDescription,
   loadBlockchainMetaOf,
 } from './blockchainMeta.js'
+import { runInEvmTurn } from './evmTurn.js'
 import { isCanceledOrPaused } from './executionFailure.js'
 import { signPostAndLookUpHyperliquidHash } from './hyperliquid.js'
 import { getRequiredWallet, readWallet } from './requiredWallet.js'
@@ -25,15 +27,34 @@ import {
   switchToRequiredChainOrGetBlockReason,
 } from './walletReadiness.js'
 
+export async function gateSignAndProveMainTransaction(
+  actions: SdkActions<'SDK_EXECUTE_TRANSACTION'>,
+  mainTx: Transaction,
+): Promise<TaskResult> {
+  const gateAndSign = async () => gateAndSignMainTransaction(actions, mainTx)
+  const signResult =
+    mainTx.type === TransactionType.EVM ||
+    mainTx.type === TransactionType.HYPERLIQUID
+      ? await runInEvmTurn(actions, gateAndSign)
+      : await gateAndSign()
+  if (signResult === null) {
+    return []
+  }
+  if ('block' in signResult) {
+    return signResult
+  }
+  return waitForHashThenPollStepStatus(actions, signResult.walletResult.hash)
+}
+
 /*
  * No gate prompts once the Execution is canceled, so one cancel check after the gate is enough.
  * `buildMainTransactionSigner` reads the meta after the gate, a Cache read for an EVM entry; Hyperliquid reads it only
  * once its hash is found. No `signAndSend` gets a chain ID, as the chain was checked first.
  */
-export async function gateSignAndProveMainTransaction(
+async function gateAndSignMainTransaction(
   actions: SdkActions<'SDK_EXECUTE_TRANSACTION'>,
   mainTx: Transaction,
-): Promise<TaskResult> {
+): Promise<SignedEntryResult | { block: BlockReason } | null> {
   let gated: GatedMainTransaction
   switch (mainTx.type) {
     case TransactionType.HYPERLIQUID:
@@ -103,17 +124,13 @@ export async function gateSignAndProveMainTransaction(
       )
   }
   if (isCanceledOrPaused(actions)) {
-    return []
+    return null
   }
   if (gated.blockReason !== null) {
     return { block: gated.blockReason }
   }
 
-  const signedMainTx = await gated.signMainTransaction()
-  if (signedMainTx === null) {
-    return []
-  }
-  return waitForHashThenPollStepStatus(actions, signedMainTx.walletResult.hash)
+  return gated.signMainTransaction()
 }
 
 async function gateAndBuildHyperliquidMainTransactionSigner(

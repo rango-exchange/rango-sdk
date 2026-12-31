@@ -1,5 +1,6 @@
-import type { SdkActions, TaskResult } from './types.js'
+import type { RequiredWallet, SdkActions, TaskResult } from './types.js'
 import type {
+  BlockReason,
   EvmWallet,
   SignAndSendResult,
   TronWallet,
@@ -28,6 +29,7 @@ import {
   PREREQUISITE_READ_FAILURE_MESSAGE_BY_TYPE,
   TRUSTLINE_LIMIT_BY_BLOCKCHAIN,
 } from './constants.js'
+import { runInEvmTurn } from './evmTurn.js'
 import { ErrorToReport, isCanceledOrPaused } from './executionFailure.js'
 import { getRequiredWallet, readWallet } from './requiredWallet.js'
 import {
@@ -75,29 +77,54 @@ async function gateSignAndProveEvmApprove(
   const { walletResult: storedWalletResult } = entry.execution.result
   const isSignedWithHash =
     entry.execution.status === 'signed' && storedWalletResult !== null
-  if (isSignedWithHash) {
+  const result = await runInEvmTurn(actions, async () => {
+    const signResult = isSignedWithHash
+      ? storedWalletResult.hash
+      : await gateAndSignEvmApprove(
+          actions,
+          evm,
+          requiredWallet,
+          transactionId,
+          prerequisite,
+        )
+    if (signResult === null) {
+      return []
+    }
+    if (typeof signResult !== 'string') {
+      return signResult
+    }
     return proveEvmApproveOnChain(
       actions,
       evm,
       transactionId,
       prerequisite,
-      storedWalletResult.hash,
+      signResult,
     )
-  }
+  })
+  return result ?? []
+}
+
+async function gateAndSignEvmApprove(
+  actions: SdkActions<'SDK_EXECUTE_TRANSACTION'>,
+  evm: EvmWallet,
+  requiredWallet: RequiredWallet,
+  transactionId: string,
+  prerequisite: EvmApprovePrerequisite,
+): Promise<string | { block: BlockReason } | null> {
   // An EVM approve needs its meta at the gate, for the chain ID it must be on.
   const blockchainMeta = await loadBlockchainMetaOf(
     actions,
     requiredWallet.blockchain,
   )
   if (isCanceledOrPaused(actions)) {
-    return []
+    return null
   }
   const accountBlockReason = getAccountBlockReason(
     requiredWallet,
     await evm.getAccount().catch(() => null),
   )
   if (isCanceledOrPaused(actions)) {
-    return []
+    return null
   }
   // The chain ID is looked up only once the account passes.
   const blockReason =
@@ -115,12 +142,12 @@ async function gateSignAndProveEvmApprove(
         }),
     ))
   if (isCanceledOrPaused(actions)) {
-    return []
+    return null
   }
   if (blockReason !== null) {
     return { block: blockReason }
   }
-  const signedPrerequisiteHash = await signPrerequisiteUnlessAlreadyGranted(
+  return signPrerequisiteUnlessAlreadyGranted(
     actions,
     transactionId,
     prerequisite,
@@ -133,15 +160,6 @@ async function gateSignAndProveEvmApprove(
       ),
     async (prerequisiteTx) => evm.signAndSend({ tx: prerequisiteTx }),
   )
-  return signedPrerequisiteHash === null
-    ? []
-    : proveEvmApproveOnChain(
-        actions,
-        evm,
-        transactionId,
-        prerequisite,
-        signedPrerequisiteHash,
-      )
 }
 
 async function gateSignAndProveTronApprove(

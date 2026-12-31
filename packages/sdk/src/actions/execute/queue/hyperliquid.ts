@@ -207,6 +207,7 @@ export async function signPostAndLookUpHyperliquidHash(
   if (postResult === null) {
     return null
   }
+  actions.context.evmTurn.release(actions.getStorage().data.requestId)
   const hyperliquidHash = await waitForHyperliquidHashAndStoreIt(
     actions,
     transactionId,

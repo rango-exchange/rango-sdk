@@ -34,6 +34,13 @@ export type CheckResult = NonNullable<
   ExecutionTransaction['execution']['result']['checkResult']
 >
 
+export type EvmTurn = {
+  isTaken: () => boolean
+  take: (requestId: string) => Promise<void>
+  release: (requestId: string) => void
+  releaseAll: () => void
+}
+
 export type SdkContext = {
   httpClient: LegacyClient
   getWallet: GetWallet
@@ -47,6 +54,7 @@ export type SdkContext = {
    * so each task keeps its run's controller.
    */
   runController: AbortController
+  evmTurn: EvmTurn
   // The one `HistoryItem` builder, for the events, `history` and `delete()`.
   view: (requestId: string) => HistoryItem | undefined
   // Read without building a `HistoryItem`.
