@@ -12,6 +12,7 @@ import {
   SELECTED_WALLETS,
 } from '../../../../tests/support.js'
 
+import { createEvmTurn } from './evmTurn.js'
 import { buildMainTransactionSigner } from './sign.js'
 
 // A one-Step record whose `s1` entry is a Prerequisite, not started.
@@ -68,6 +69,7 @@ function actionsOn(
       },
       isPaused: () => false,
       runController: new AbortController(),
+      evmTurn: createEvmTurn(),
       view: () => undefined,
       getQueueStatus: () => undefined,
     },

@@ -272,7 +272,7 @@ await client.execute(requestId, {
 - **A `BLOCKED` Execution:** call `execute(requestId)` with no options to run its wallet checks again. Call it on every wallet event (connect, account, network), never from a `stepEvent` or `changed` handler, so unblocking never loops into network prompts.
 - **Any other stored Execution** is left as it is, and given options are ignored. An ended one is final: a new attempt starts from a new **Quote**.
 
-Run one **Execution** per wallet at a time.
+Within one client, EVM wallets are prompted one at a time: an EVM transaction, approve or Hyperliquid action waits until the prompt before it is signed or ended. An approve keeps the others waiting until it is confirmed. For non-EVM wallets, and across separate clients or tabs, run one **Execution** per wallet at a time.
 
 - Throws: `INVALID_INPUT` (`execution`: `MISSING`; `requestId`: `NOT_FOUND`; `options`: `MISSING`; `derivationPaths`: `NOT_SELECTED`), `CLIENT_PAUSED`, `REQUEST_FAILED`; see [Errors and failures](#errors-and-failures).
 
@@ -319,7 +319,7 @@ It throws `INVALID_INPUT` with no `execution` config, and otherwise only `REQUES
 The `emitter` gets four events. Every one but `loaded` carries the current `HistoryItem`, as `view` or as the payload:
 
 - `routeEvent` `{ event, view }`: `started` when step 1 starts, `succeeded` once it ends `SUCCESS`, `failed` once a failure, a cancel included, is stored.
-- `stepEvent` `{ event, step, transactionId, view }`: `started` when a step starts; `tx_execution` with `create_tx`, `switch_network`, `send_tx` or `tx_sent` as its transaction is made, signed and sent; `check_status` or `output_revealed` on each status answer; `approval_tx_succeeded` when an approve is proved; `tx_execution_blocked` when it becomes `BLOCKED`; `succeeded` and `failed` when the step ends.
+- `stepEvent` `{ event, step, transactionId, view }`: `started` when a step starts; `tx_execution` with `create_tx`, `switch_network`, `send_tx` or `tx_sent` as its transaction is made, signed and sent, and with `wait_for_evm_wallet` when it has to wait for the EVM wallet and `evm_wallet_free` when that wait ends (a wait ended by a cancel or `pause()` emits no `evm_wallet_free`); `check_status` or `output_revealed` on each status answer; `approval_tx_succeeded` when an approve is proved; `tx_execution_blocked` when it becomes `BLOCKED`; `succeeded` and `failed` when the step ends.
 - `changed`: after every stored change, with the `HistoryItem` as the payload.
 - `loaded`: after each load of storage, every 5 s in a paused tab, with no payload. Read `history.getAll()` again.
 
