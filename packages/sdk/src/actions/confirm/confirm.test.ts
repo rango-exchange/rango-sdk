@@ -1357,6 +1357,7 @@ describe('confirm', () => {
             | 'amount'
             | 'destination'
             | 'options'
+            | 'derivationPaths'
             | 'execution'
           >()
           if (error.metadata.field === 'requestId') {
